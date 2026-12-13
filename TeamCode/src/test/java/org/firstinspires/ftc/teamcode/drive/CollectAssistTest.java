@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.drive;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -115,6 +116,21 @@ public class CollectAssistTest {
         step(0.6, null);
         assertEquals(CollectAssist.State.IDLE, assist.getState());
         verify(intake).stop();
+    }
+
+    @Test
+    public void finishingLeavesTheIntakeRunningOutIfTheDriverReversedIt() {
+        assist.start();
+        step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {1.0, 0.0}));
+        step(0.1, null);
+        when(intake.hasPickedUp()).thenReturn(true);
+        step(0.1, null);
+        assertEquals(CollectAssist.State.FINISHING, assist.getState());
+        // The collect command has ended, and the driver holds intake-out (L2)
+        when(intake.isReversing()).thenReturn(true);
+        step(0.6, null);
+        assertEquals(CollectAssist.State.IDLE, assist.getState());
+        verify(intake, never()).stop();
     }
 
     @Test
