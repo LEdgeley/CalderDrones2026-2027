@@ -17,6 +17,7 @@ import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * Tuning OpMode for a flywheel's gains. Set motorName (and direction) in Panels before INIT to
@@ -55,7 +56,7 @@ public class FlywheelTuner extends OpMode {
     }
 
     // Which flywheel to tune (read at INIT)
-    public static String motorName = "PollenLauncher";
+    public static String motorName = HardwareNames.POLLEN_FLYWHEEL;
     public static DcMotorSimple.Direction direction = DcMotorSimple.Direction.REVERSE;
     /** The motor whose encoder port the encoder is plugged into, or "" for this flywheel's own motor (read at INIT). */
     public static String encoderPort = "";

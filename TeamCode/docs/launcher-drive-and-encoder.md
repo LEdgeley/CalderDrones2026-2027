@@ -114,6 +114,8 @@ FORWARD). The encoder settings would need repeating too, so it's worth moving la
 one place first: a factory such as `Launchers.pollen(hardwareMap)` and `Launchers.nectar(...)`, or
 a small config class. The tuned gains for each launcher would live there as well.
 
+**Update, 13 December 2026:** done. `Flywheel.pollen()` and `Flywheel.nectar()` build both launchers, reading the Through Bore plugged into each launcher motor's own encoder port (8192 counts per turn), and every OpMode above except Flywheel Tuner uses them or has Through Bore settings. Nectar uses Pollen's gains for now, and Nectar's encoder direction hasn't been checked on the robot.
+
 ### Other code to check
 
 - **`FlywheelCharacterization`:** `maxRPM` (5400) and the D-pad steps are in whatever RPM

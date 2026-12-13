@@ -12,10 +12,14 @@ import org.junit.Test;
 
 /** Which heading lock TeleOpDrive uses, depending on whether Constants marks Foresight as tuned. */
 public class TeleOpDriveTest {
+    // The values before each test, put back afterwards so other tests (ConstantsTest) see the real ones
+    private final boolean foresightTuned = Constants.foresightTuned;
+    private final boolean useForesight = TeleOpDrive.useForesight;
+
     @After
     public void restore() {
-        Constants.foresightTuned = false;
-        TeleOpDrive.useForesight = true;
+        Constants.foresightTuned = foresightTuned;
+        TeleOpDrive.useForesight = useForesight;
     }
 
     @Test

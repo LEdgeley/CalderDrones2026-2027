@@ -5,7 +5,6 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
@@ -80,17 +79,15 @@ public class FlywheelCharacterization extends OpMode {
     public static double flashSeconds = 0.3;
 
     private enum Launcher {
-        NECTAR("Nectar", HardwareNames.NECTAR_FLYWHEEL, Flywheel.NECTAR_DIRECTION),
-        POLLEN("Pollen", HardwareNames.POLLEN_FLYWHEEL, Flywheel.POLLEN_DIRECTION);
+        NECTAR("Nectar", HardwareNames.NECTAR_FLYWHEEL),
+        POLLEN("Pollen", HardwareNames.POLLEN_FLYWHEEL);
 
         final String label;
         final String motorName;
-        final DcMotorSimple.Direction direction;
 
-        Launcher(String label, String motorName, DcMotorSimple.Direction direction) {
+        Launcher(String label, String motorName) {
             this.label = label;
             this.motorName = motorName;
-            this.direction = direction;
         }
     }
 
@@ -163,7 +160,7 @@ public class FlywheelCharacterization extends OpMode {
     @Override
     public void start() {
         bulkCache.clear();
-        flywheel = new Flywheel(hardwareMap, launcher.motorName, launcher.direction);
+        flywheel = launcher == Launcher.POLLEN ? Flywheel.pollen(hardwareMap) : Flywheel.nectar(hardwareMap);
         status.check(launcher.label + " launcher", flywheel.missingDevices());
         status.check("LEDs", leds.missingDevices());
         flywheel.reset();

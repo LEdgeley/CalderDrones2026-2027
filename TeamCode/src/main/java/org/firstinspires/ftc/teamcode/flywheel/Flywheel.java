@@ -169,14 +169,38 @@ public class Flywheel {
     public static final DcMotorSimple.Direction POLLEN_DIRECTION = DcMotorSimple.Direction.REVERSE;
     public static final DcMotorSimple.Direction NECTAR_DIRECTION = DcMotorSimple.Direction.FORWARD;
 
-    /** The Pollen launcher, with the default gains and the motor's own encoder. */
+    // The launchers' encoders: a REV Through Bore on each flywheel shaft, plugged into the encoder
+    // port of that launcher's motor. Read when a launcher is created, at INIT.
+    /** Pollen's Through Bore counts backwards. This is how the default gains were tuned (FlywheelTuner). */
+    public static boolean pollenEncoderReversed = true;
+    /**
+     * Nectar's Through Bore direction. NOT YET CHECKED on the robot: true assumes the Nectar
+     * launcher is a mirror image of Pollen's. Before using Nectar in a match, run Fly Me To The
+     * Wheel on NectarFlywheel: if its RPM reads negative while the wheel spins the right way,
+     * change this.
+     */
+    public static boolean nectarEncoderReversed = true;
+
+    /** The Pollen launcher: the default gains, reading its Through Bore. */
     public static Flywheel pollen(HardwareMap hardwareMap) {
-        return new Flywheel(hardwareMap, HardwareNames.POLLEN_FLYWHEEL, POLLEN_DIRECTION);
+        return launcher(hardwareMap, HardwareNames.POLLEN_FLYWHEEL, POLLEN_DIRECTION, pollenEncoderReversed);
     }
 
-    /** The Nectar launcher, with the default gains and the motor's own encoder. */
+    /**
+     * The Nectar launcher: reading its Through Bore, with the default gains, which were tuned on
+     * Pollen. Nectar will be tuned after the next launcher redesign.
+     */
     public static Flywheel nectar(HardwareMap hardwareMap) {
-        return new Flywheel(hardwareMap, HardwareNames.NECTAR_FLYWHEEL, NECTAR_DIRECTION);
+        return launcher(hardwareMap, HardwareNames.NECTAR_FLYWHEEL, NECTAR_DIRECTION, nectarEncoderReversed);
+    }
+
+    /** A launcher's flywheel, reading the Through Bore plugged into its own motor's encoder port. */
+    private static Flywheel launcher(HardwareMap hardwareMap, String motorName,
+                                     DcMotorSimple.Direction direction, boolean encoderReversed) {
+        Flywheel flywheel = new Flywheel(hardwareMap, motorName, direction);
+        flywheel.setCountsPerRev(THROUGH_BORE_COUNTS_PER_REV);
+        flywheel.setEncoderReversed(encoderReversed);
+        return flywheel;
     }
 
     public Flywheel(HardwareMap hardwareMap, String motorName, DcMotorSimple.Direction direction) {

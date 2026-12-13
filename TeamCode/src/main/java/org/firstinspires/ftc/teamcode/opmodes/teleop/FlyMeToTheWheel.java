@@ -41,18 +41,24 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * Flywheel velocity test. Holds motorName at targetRPM using the shared Flywheel controller
  * (PID feedback plus feedforward, rate-limited power and a filtered RPM reading).
- * It uses the Flywheel default gains; use FlywheelTuner to tune them.
+ * It uses the Flywheel default gains; use FlywheelTuner to tune them. Set throughBore and
+ * encoderReversed in Panels to match the encoder, before INIT.
  */
 @TeleOp(name = "Fly Me To The Wheel", group = "Tuning")
 @Configurable
 public class FlyMeToTheWheel extends OpMode {
 
-    public static String motorName = "PollenLauncher";
+    public static String motorName = HardwareNames.POLLEN_FLYWHEEL;
     public static DcMotorSimple.Direction direction = DcMotorSimple.Direction.REVERSE;
+    /** True for a Through Bore on the flywheel shaft (as the launchers have), false for the motor's own encoder. */
+    public static boolean throughBore = true;
+    /** Set if the RPM reads negative while the wheel spins the right way. True for Pollen. */
+    public static boolean encoderReversed = true;
     public static double targetRPM = 3000;
 
     private final SystemStatus status = new SystemStatus();
@@ -65,6 +71,8 @@ public class FlyMeToTheWheel extends OpMode {
     public void init() {
         bulkCache = new BulkCache(hardwareMap);
         flywheel = new Flywheel(hardwareMap, motorName, direction);
+        if (throughBore) flywheel.setCountsPerRev(Flywheel.THROUGH_BORE_COUNTS_PER_REV);
+        flywheel.setEncoderReversed(encoderReversed);
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
         status.check("Flywheel", flywheel.missingDevices());
 

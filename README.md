@@ -74,8 +74,8 @@ Each name below must match the robot configuration exactly. They are all defined
 | `MotorB` | DC motor | Kiwi wheel B, front left. Reversed | Drive is disabled |
 | `MotorC` | DC motor | Kiwi wheel C, front right. Reversed | Drive is disabled |
 | `pinpoint` | GoBilda Pinpoint odometry computer (Pedro `PinpointLocalizer`) | Localizer for the Pedro follower. Set as `c.name` in the ROBOT set in `pedro/Constants.java`: check it matches your configuration | Drive is disabled |
-| `PollenFlywheel` | DC motor (`DcMotorEx`) | Pollen launcher, direction reversed. Speed comes from the encoder | Pollen launcher is disabled: reads 0 RPM and is never ready |
-| `NectarFlywheel` | DC motor (`DcMotorEx`) | Nectar launcher, direction forward | Nectar launcher is disabled, as above |
+| `PollenFlywheel` | DC motor (`DcMotorEx`) | Pollen launcher's motor, direction reversed. Its speed comes from a REV Through Bore encoder on the flywheel shaft, plugged into this motor's encoder port (`Flywheel.pollenEncoderReversed`) | Pollen launcher is disabled: reads 0 RPM and is never ready |
+| `NectarFlywheel` | DC motor (`DcMotorEx`) | Nectar launcher's motor, direction forward. Through Bore as for Pollen. Its direction (`Flywheel.nectarEncoderReversed`) hasn't been checked on the robot yet. Nectar uses Pollen's tuned gains until the launcher redesign | Nectar launcher is disabled, as above |
 | `pollenGate` | Servo | Pollen feed gate. Open for `Gates.feedMs` per ball, at `Gates.pollenOpenPosition` / `pollenClosedPosition` | Pollen gate is disabled and never opens |
 | `nectarGate` | Servo | Nectar feed gate, at `Gates.nectarOpenPosition` / `nectarClosedPosition` | Nectar gate is disabled and never opens |
 | `intake` | DC motor (`DcMotorEx`) | Intake roller, direction forward, power 1.0. The code notes this is a placeholder until the intake is built. A CR servo on a motor port also works | Intake is disabled and never reports a pickup |
@@ -85,7 +85,7 @@ Each name below must match the robot configuration exactly. They are all defined
 
 The hub is found with `hardwareMap.getAll(LynxModule.class)` for bulk reads, so it has no name to configure.
 
-Tuners ask for some names at run time, with these defaults: `PollenLauncher` (Fly Me To The Wheel and Flywheel Tuner, both set in Panels; note this differs from `PollenFlywheel` above), `motorA`, `motorB` and `motorC` (Kiwi Tuner), `imu` (the IMU tuners), `pinpoint` (Pinpoint Tuner) and `otos` (OTOS Tuner).
+Tuners ask for some names at run time, with these defaults: `PollenFlywheel` (Fly Me To The Wheel and Flywheel Tuner, both set in Panels), `motorA`, `motorB` and `motorC` (Kiwi Tuner), `imu` (the IMU tuners), `pinpoint` (Pinpoint Tuner) and `otos` (OTOS Tuner).
 
 ## Controls
 

@@ -62,6 +62,29 @@ public class FlywheelTest {
         return map;
     }
 
+    @Test
+    public void theLaunchersReadTheirThroughBores() throws Exception {
+        Flywheel pollen = Flywheel.pollen(hardwareMapWith(motor));
+        assertEquals(Flywheel.THROUGH_BORE_COUNTS_PER_REV, pollen.getCountsPerRev(), 0);
+        assertEquals(Flywheel.pollenEncoderReversed, pollen.isEncoderReversed());
+
+        // No NectarFlywheel in this hardware map, so Nectar is disabled, but still set up the same way
+        Flywheel nectar = Flywheel.nectar(hardwareMapWith(motor));
+        assertEquals(Flywheel.THROUGH_BORE_COUNTS_PER_REV, nectar.getCountsPerRev(), 0);
+        assertEquals(Flywheel.nectarEncoderReversed, nectar.isEncoderReversed());
+    }
+
+    @Test
+    public void theLaunchersUseTheDefaultGains() throws Exception {
+        for (Flywheel launcher : new Flywheel[] {Flywheel.pollen(hardwareMapWith(motor)), Flywheel.nectar(hardwareMapWith(motor))}) {
+            assertEquals(Flywheel.DEFAULT_KP, launcher.getKP(), 0);
+            assertEquals(Flywheel.DEFAULT_KI, launcher.getKI(), 0);
+            assertEquals(Flywheel.DEFAULT_KD, launcher.getKD(), 0);
+            assertEquals(Flywheel.DEFAULT_KV, launcher.getKV(), 0);
+            assertEquals(Flywheel.DEFAULT_KS, launcher.getKS(), 0);
+        }
+    }
+
     private void setRPM(double rpm) {
         when(motor.getVelocity()).thenReturn(rpm * COUNTS_PER_REV / 60.0);
     }
