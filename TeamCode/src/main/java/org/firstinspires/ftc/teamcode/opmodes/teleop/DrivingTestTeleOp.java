@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
+import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 
@@ -22,6 +23,8 @@ import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 public class DrivingTestTeleOp extends OpMode {
 
     public static Pose startingPose = new Pose(72, 72, 0);
+    /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
+    public static boolean drawOnField = true;
 
     private final SystemStatus status = new SystemStatus();
     private BulkCache bulkCache;
@@ -56,6 +59,7 @@ public class DrivingTestTeleOp extends OpMode {
             follower.update();
             drive.update(gamepad1);
         }
+        if (drawOnField) FieldDrawing.draw(follower);
 
         // Telemetry is only built when Panels is due to send it, to keep the loop fast
         if (telemetryM.getShouldUpdateLines()) {

@@ -20,6 +20,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
+import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.launch.LaunchModel;
 import org.firstinspires.ftc.teamcode.launch.RpmTable;
@@ -46,6 +47,8 @@ public class TestAuto extends LinearOpMode {
     public static int pollenShots = 4;
     /** After each feed, wait this long before the next shot can fire, so the ball clears and the gate closes. */
     public static double shotIntervalMs = 500;
+    /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
+    public static boolean drawOnField = true;
 
     private Follower follower;
     private BulkCache bulkCache;
@@ -112,6 +115,7 @@ public class TestAuto extends LinearOpMode {
             follower.update();
             Scheduler.execute();
             updateAim();
+            if (drawOnField) FieldDrawing.draw(follower);
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());

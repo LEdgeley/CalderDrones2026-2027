@@ -14,6 +14,7 @@ import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
+import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.intake.Intake;
@@ -52,6 +53,8 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
     public static Pose startingPose = new Pose(72, 10.44, Math.toRadians(90));
     /** Which HIVE to aim at. */
     public static Alliance alliance = Alliance.RED;
+    /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
+    public static boolean drawOnField = true;
 
     /** While a launcher has a fault, the LEDs flash LAUNCHER_FAULT this often, for FAULT_FLASH_SECONDS. */
     private static final double FAULT_FLASH_INTERVAL_SECONDS = 2.0;
@@ -203,6 +206,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
             drive.update(gamepad1, () -> aimHeading);
         }
         wasCollecting = collecting;
+        if (drawOnField) FieldDrawing.draw(follower);
 
         // Telemetry is only built when Panels is due to send it, to keep the loop fast
         if (telemetryM.getShouldUpdateLines()) {
