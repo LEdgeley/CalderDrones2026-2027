@@ -51,7 +51,7 @@ import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 @Configurable
 public class FlyMeToTheWheel extends OpMode {
 
-    public static String motorName = "PollenFlywheel";
+    public static String motorName = "PollenLauncher";
     public static DcMotorSimple.Direction direction = DcMotorSimple.Direction.REVERSE;
     public static double targetRPM = 3000;
 
