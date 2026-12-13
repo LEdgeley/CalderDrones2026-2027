@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.helpers.Devices;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 import java.util.Locale;
 import java.util.function.LongSupplier;
@@ -163,6 +164,20 @@ public class Flywheel {
     private double voltage = Double.NaN;
     private double voltageCompensation = 1.0;  // nominalVoltage / battery voltage
     private double faultCurrent = 0;
+
+    /** Which way each launcher's motor must turn to launch a ball. */
+    public static final DcMotorSimple.Direction POLLEN_DIRECTION = DcMotorSimple.Direction.REVERSE;
+    public static final DcMotorSimple.Direction NECTAR_DIRECTION = DcMotorSimple.Direction.FORWARD;
+
+    /** The Pollen launcher, with the default gains and the motor's own encoder. */
+    public static Flywheel pollen(HardwareMap hardwareMap) {
+        return new Flywheel(hardwareMap, HardwareNames.POLLEN_FLYWHEEL, POLLEN_DIRECTION);
+    }
+
+    /** The Nectar launcher, with the default gains and the motor's own encoder. */
+    public static Flywheel nectar(HardwareMap hardwareMap) {
+        return new Flywheel(hardwareMap, HardwareNames.NECTAR_FLYWHEEL, NECTAR_DIRECTION);
+    }
 
     public Flywheel(HardwareMap hardwareMap, String motorName, DcMotorSimple.Direction direction) {
         this(hardwareMap, motorName, direction, System::nanoTime);

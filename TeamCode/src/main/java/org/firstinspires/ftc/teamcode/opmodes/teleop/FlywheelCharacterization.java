@@ -25,6 +25,7 @@ import java.io.PrintWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * Runs one launcher at a chosen speed under its normal closed-loop control and logs every launch it
@@ -79,8 +80,8 @@ public class FlywheelCharacterization extends OpMode {
     public static double flashSeconds = 0.3;
 
     private enum Launcher {
-        NECTAR("Nectar", "NectarFlywheel", DcMotorSimple.Direction.FORWARD),
-        POLLEN("Pollen", "PollenFlywheel", DcMotorSimple.Direction.REVERSE);
+        NECTAR("Nectar", HardwareNames.NECTAR_FLYWHEEL, Flywheel.NECTAR_DIRECTION),
+        POLLEN("Pollen", HardwareNames.POLLEN_FLYWHEEL, Flywheel.POLLEN_DIRECTION);
 
         final String label;
         final String motorName;

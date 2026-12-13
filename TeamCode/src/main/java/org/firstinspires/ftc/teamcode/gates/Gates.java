@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.helpers.Devices;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * The Pollen and Nectar feed gates. feedPollen() / feedNectar() open a gate for feedMs to let one
@@ -22,7 +23,7 @@ public class Gates {
     /** How long a gate stays open per ball. */
     public static long feedMs = 250;
 
-    private static final String POLLEN_NAME = "pollenGate", NECTAR_NAME = "nectarGate";
+    private static final String POLLEN_NAME = HardwareNames.POLLEN_GATE, NECTAR_NAME = HardwareNames.NECTAR_GATE;
 
     private final Servo pollen, nectar;  // null when that gate is disabled
     private final ElapsedTime pollenTimer = new ElapsedTime(), nectarTimer = new ElapsedTime();

@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.helpers.Devices;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * The intake: one motor (or a CR servo on a motor port) that pulls balls in. PLACEHOLDER until the
@@ -25,7 +26,7 @@ import org.firstinspires.ftc.teamcode.helpers.Devices;
  */
 @Configurable
 public class Intake {
-    public static String motorName = "intake";
+    public static String motorName = HardwareNames.INTAKE;
     public static DcMotorSimple.Direction direction = DcMotorSimple.Direction.FORWARD;
     public static double power = 1.0;
 

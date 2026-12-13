@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.kiwi.Kiwi;
 import org.firstinspires.ftc.teamcode.kiwi.KiwiConfig;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * The drive constants for Pedro Pathing: the drivetrain, the Pinpoint localizer and Foresight's gains.
@@ -25,25 +26,23 @@ import org.firstinspires.ftc.teamcode.kiwi.KiwiConfig;
  * fields by name, so keep their names (drivetrainConfig, localizerConfig, foresightConfig and
  * foresightTuned) as they are.
  *
- * Values marked TODO are placeholders until the robot is tuned.
+ * The Pinpoint and Foresight values below were tuned on the real robot (November 2026). Re-run
+ * the tuners (see pedro/Tuning.java) if the drivetrain, its weight or the odometry pods change.
  */
 @Configurable
 public class Constants {
     public static KiwiConfig drivetrainConfig = new KiwiConfig(c -> {
-        c.motorAName.set("MotorA");
-        c.motorBName.set("MotorB");
-        c.motorCName.set("MotorC");
+        c.motorAName.set(HardwareNames.DRIVE_MOTOR_A);
+        c.motorBName.set(HardwareNames.DRIVE_MOTOR_B);
+        c.motorCName.set(HardwareNames.DRIVE_MOTOR_C);
         c.motorADirection.set(DcMotorSimple.Direction.REVERSE);
         c.motorBDirection.set(DcMotorSimple.Direction.REVERSE);
         c.motorCDirection.set(DcMotorSimple.Direction.REVERSE);
     });
 
-    /**
-     * The Pinpoint. Every value marked TODO is a placeholder, not a measurement: run the Pinpoint
-     * tuner (Tuning.pinpointTuner) on the robot and copy its results in.
-     */
+    /** The Pinpoint odometry computer: pod offsets and directions from the Pinpoint tuner. */
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
-        c.name.set("pinpoint");
+        c.name.set(HardwareNames.PINPOINT);
         c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         c.xPodOffset.set(-1.8451992545540878);
         c.yPodOffset.set(-5.879274503452572);
@@ -53,12 +52,7 @@ public class Constants {
         c.offsetUnits.set(DistanceUnit.INCH);
     });
 
-    /**
-     * Foresight's gains: NOT YET TUNED on the robot. These came from the simulator and definitely
-     * won't match the real robot. Run Tuning.foresightTuner on the robot, paste its results here,
-     * then set foresightTuned to true.
-     */
-
+    /** Foresight's gains, from the Foresight tuner (Tuning.foresightTuner) on the robot. */
     public static ForesightConfig foresightConfig = new ForesightConfig(
             c -> {
                 Controller primaryTranslationalForward = Controller.proportional(0.9747010794049246);
@@ -88,8 +82,8 @@ public class Constants {
     /**
      * Whether foresightConfig holds gains tuned for the robot it's running on. TeleOpDrive's
      * Foresight heading lock is only used when it is: untuned gains make its brake prediction
-     * wrong, so the PID heading lock is used instead. Set it to true once the robot is tuned. The
-     * sim sets it to true in its sim-overrides.txt, as these gains came from the sim.
+     * wrong, so the PID heading lock is used instead. The sim also
+     * sets it to true in its sim-overrides.txt.
      */
     public static boolean foresightTuned = true;
 

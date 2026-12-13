@@ -8,9 +8,9 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.math.Pose;
+import com.pedropathing.utils.Angle;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -145,8 +145,8 @@ public class CompetitionTeleOp extends OpMode {
         mixer = drive != null ? new DriveMixer(drive) : null;
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
 
-        nectarLauncher = new Flywheel(hardwareMap, "NectarFlywheel", DcMotorSimple.Direction.FORWARD);
-        pollenLauncher = new Flywheel(hardwareMap, "PollenFlywheel", DcMotorSimple.Direction.REVERSE);
+        nectarLauncher = Flywheel.nectar(hardwareMap);
+        pollenLauncher = Flywheel.pollen(hardwareMap);
         gates = new Gates(hardwareMap);
         camera = new LimelightCamera(hardwareMap, alliance);
         intake = new Intake(hardwareMap);
@@ -206,6 +206,8 @@ public class CompetitionTeleOp extends OpMode {
         gamepad1.setLedColor(colour[0], colour[1], colour[2], LED_CONTINUOUS);
         gamepad2.setLedColor(colour[0], colour[1], colour[2], LED_CONTINUOUS);
         telemetry.addData("Alliance", alliance + (MatchState.alliance() != null ? " (from the auto)" : ""));
+        // A single | (not ||) so both gamepads are always checked: each ...WasPressed() call also
+        // clears that button's "pressed" flag, and || would skip gamepad2's check when gamepad1's is true.
         if (gamepad1.triangleWasPressed() | gamepad2.triangleWasPressed()) useSavedPose = !useSavedPose;
         if (MatchState.pose() != null) {
             telemetry.addData("Start", useSavedPose ? "where the auto finished" : "the default pose");
@@ -457,7 +459,7 @@ public class CompetitionTeleOp extends OpMode {
                 : intakeOut.isScheduled() ? "INTAKE OUT" : intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");
         telemetryM.addData("Gunner", aim != null && aim.isLocked() ? "AIM LOCKED" : aim != null && aim.isScheduled() ? "AIMING" : "IDLE");
         if (aim != null && aim.isScheduled()) {
-            double error = Math.toDegrees(com.pedropathing.utils.Angle.normalizeSigned(aimHeading - follower.pose().heading()));
+            double error = Math.toDegrees(Angle.normalizeSigned(aimHeading - follower.pose().heading()));
             telemetryM.addData("Aim", String.format("%s, %.1f deg off, %.2f rad/s",
                     hiveAim.isFromVision() ? "camera" : "odometry", error, follower.twist().omega));
         }

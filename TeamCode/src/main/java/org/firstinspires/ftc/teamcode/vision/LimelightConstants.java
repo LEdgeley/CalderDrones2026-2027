@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode.vision;
 
 import com.bylazar.configurables.annotations.Configurable;
 
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
+
 /**
  * Limelight mounting, HIVE AprilTag and floor-ball settings.
  *
@@ -14,7 +16,7 @@ import com.bylazar.configurables.annotations.Configurable;
 @Configurable
 public class LimelightConstants {
     /** Name of the Limelight in the robot configuration. */
-    public static String deviceName = "limelight";
+    public static String deviceName = HardwareNames.LIMELIGHT;
     /** Limelight pipeline set up for 36h11 AprilTags (tag size 82.5 mm). */
     public static int aprilTagPipeline = 0;
     /** Limelight pipeline running the Python script TeamCode/limelight/floor_balls.py. */
@@ -42,7 +44,7 @@ public class LimelightConstants {
     public static double cameraRoll = 0.0;
 
     // Tilt mount: a servo swings the camera between the shooting and intake pitches
-    public static String tiltServoName = "cameraTilt";
+    public static String tiltServoName = HardwareNames.CAMERA_TILT;
     public static double shootingServoPosition = 0.0;
     public static double intakeServoPosition = 1.0;
     /** Time for the mount to swing and the pipeline to switch; results are ignored until then. */

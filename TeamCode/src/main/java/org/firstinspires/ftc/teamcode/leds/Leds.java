@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.helpers.Devices;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * The REV Blinkin LED driver on the strip round the bottom of the robot (78 x 5 V addressable LEDs).
@@ -25,7 +26,7 @@ import org.firstinspires.ftc.teamcode.helpers.Devices;
  *  4. Hold Mode and Strip Select together for about 6 s to save.
  */
 public class Leds {
-    private static final String DEVICE_NAME = "blinkin";
+    private static final String DEVICE_NAME = HardwareNames.BLINKIN;
 
     private final RevBlinkinLedDriver blinkin;  // null when the LEDs are disabled
     private final ElapsedTime flashTimer = new ElapsedTime();

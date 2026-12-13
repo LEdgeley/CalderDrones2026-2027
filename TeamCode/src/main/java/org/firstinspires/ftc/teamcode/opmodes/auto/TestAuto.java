@@ -16,7 +16,6 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
@@ -88,7 +87,7 @@ public class TestAuto extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        pollenLauncher = new Flywheel(hardwareMap, "PollenFlywheel", DcMotorSimple.Direction.REVERSE);
+        pollenLauncher = Flywheel.pollen(hardwareMap);
         gates = new Gates(hardwareMap);
         camera = new LimelightCamera(hardwareMap, alliance);
         // Takes about a second on the Control Hub

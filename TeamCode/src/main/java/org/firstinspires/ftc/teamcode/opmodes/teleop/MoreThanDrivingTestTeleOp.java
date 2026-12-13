@@ -7,7 +7,6 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.drive.CollectAssist;
@@ -95,8 +94,8 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
 
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
 
-        nectarLauncher = new Flywheel(hardwareMap, "NectarFlywheel", DcMotorSimple.Direction.FORWARD);
-        pollenLauncher = new Flywheel(hardwareMap, "PollenFlywheel", DcMotorSimple.Direction.REVERSE);
+        nectarLauncher = Flywheel.nectar(hardwareMap);
+        pollenLauncher = Flywheel.pollen(hardwareMap);
         gates = new Gates(hardwareMap);
         camera = new LimelightCamera(hardwareMap, alliance);
         intake = new Intake(hardwareMap);

@@ -16,7 +16,6 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
@@ -228,8 +227,8 @@ public abstract class LoopingAuto extends LinearOpMode {
         follower.setPose(startPose());
         follower.update();
 
-        pollenLauncher = new Flywheel(hardwareMap, "PollenFlywheel", DcMotorSimple.Direction.REVERSE);
-        nectarLauncher = new Flywheel(hardwareMap, "NectarFlywheel", DcMotorSimple.Direction.FORWARD);
+        pollenLauncher = Flywheel.pollen(hardwareMap);
+        nectarLauncher = Flywheel.nectar(hardwareMap);
         gates = new Gates(hardwareMap);
         intake = new Intake(hardwareMap);
         camera = new LimelightCamera(hardwareMap, alliance());

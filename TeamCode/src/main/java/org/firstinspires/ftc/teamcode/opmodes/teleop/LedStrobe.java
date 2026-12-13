@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.helpers.Devices;
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
 /**
  * Flashes the LED strip with one of the Blinkin's built-in strobe patterns, for measuring a camera's rolling
@@ -19,7 +20,7 @@ import org.firstinspires.ftc.teamcode.helpers.Devices;
  */
 @TeleOp(name = "LED Strobe", group = "Tuning")
 public class LedStrobe extends OpMode {
-    private static final String DEVICE_NAME = "blinkin";
+    private static final String DEVICE_NAME = HardwareNames.BLINKIN;
     private static final BlinkinPattern[] PATTERNS = {
             BlinkinPattern.STROBE_WHITE, BlinkinPattern.STROBE_GOLD, BlinkinPattern.STROBE_RED,
             BlinkinPattern.STROBE_BLUE, BlinkinPattern.WHITE, BlinkinPattern.BLACK

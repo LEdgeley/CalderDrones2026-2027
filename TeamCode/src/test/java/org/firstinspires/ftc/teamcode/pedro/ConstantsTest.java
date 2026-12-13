@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.pedro;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -27,8 +28,9 @@ public class ConstantsTest {
     }
 
     @Test
-    public void foresightIsNotMarkedTunedForTheRobotYet() {
-        assertFalse(Constants.foresightTuned);
+    public void foresightIsMarkedTunedForTheRobot() {
+        // Set to true in ee45a62, when the Foresight tuner's results from the robot went in
+        assertTrue(Constants.foresightTuned);
     }
 
     @Test
