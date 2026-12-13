@@ -3,6 +3,8 @@ package org.firstinspires.ftc.teamcode.pedro.procedures;
 import com.pedropathing.tuning.autotune.*;
 import com.qualcomm.robotcore.hardware.DcMotor;
 
+import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
+
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -37,9 +39,9 @@ public class KiwiTuner extends Procedure {
     @Override
     public void run() throws InterruptedException {
         Inputs motorNames = inputs("Kiwi Motor Names", "Enter the names in HardwareMap of your drivetrain motors. Motor A is the rear wheel, which drives left and right.");
-        Inputs.Field<String> motorAName = motorNames.s("Motor A (Rear) Name").withDefault("motorA");
-        Inputs.Field<String> motorBName = motorNames.s("Motor B (Front Left) Name").withDefault("motorB");
-        Inputs.Field<String> motorCName = motorNames.s("Motor C (Front Right) Name").withDefault("motorC");
+        Inputs.Field<String> motorAName = motorNames.s("Motor A (Rear) Name").withDefault(HardwareNames.DRIVE_MOTOR_A);
+        Inputs.Field<String> motorBName = motorNames.s("Motor B (Front Left) Name").withDefault(HardwareNames.DRIVE_MOTOR_B);
+        Inputs.Field<String> motorCName = motorNames.s("Motor C (Front Right) Name").withDefault(HardwareNames.DRIVE_MOTOR_C);
         awaitInputs(motorNames);
 
         confirmation("Motor Directions", "Lift the robot so the wheels are clear of the ground. Each drivetrain motor will spin, one at a time. After each one, you will enter which way the top of the wheel moved around the robot, viewed from above. The diagram shows which wheel should be spinning and the correct direction.");

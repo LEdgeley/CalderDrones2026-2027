@@ -111,6 +111,7 @@ Gamepad 1 is the driver and gamepad 2 the gunner.
 | R1 held | Fire everything |
 | Square | Auto-aim on or off. Launches wait for the aim lock when auto-aim is on |
 | D-pad up / down | Camera to shooting / collecting position |
+| Triangle | Retry a launcher with a fault. A jam cuts its power, and a dead encoder runs it open loop, until it's retried; telemetry shows the fault and the LEDs flash violet |
 
 INIT:
 

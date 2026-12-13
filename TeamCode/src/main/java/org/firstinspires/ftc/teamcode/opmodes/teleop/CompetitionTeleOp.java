@@ -33,6 +33,7 @@ import org.firstinspires.ftc.teamcode.launch.RpmTable;
 import org.firstinspires.ftc.teamcode.launch.ScoringPosition;
 import org.firstinspires.ftc.teamcode.launch.ShotQuality;
 import org.firstinspires.ftc.teamcode.leds.Leds;
+import org.firstinspires.ftc.teamcode.leds.RobotState;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveAim;
 import org.firstinspires.ftc.teamcode.vision.HiveTarget;
@@ -51,12 +52,15 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  *   R2 / L2          Launch Pollen / Nectar: queued until ready (again cancels)
  *   R1 held          Fire everything             Square       Auto-aim on/off
  *   D-pad up / down  Camera to shooting / collecting
+ *   Triangle         Retry a launcher with a fault (jammed, or its encoder reading nothing)
  * Launches (R2 / L2 / R1) also wait for the aim to lock while auto-aim is on; with it off the
  * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect.
  * During INIT, d-pad left / right on either pad picks red / blue (the last auto's alliance if one ran).
  * Triangle on either pad switches between the last auto's finishing pose and the default starting
  * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used,
  * however old, so check the age if you have restarted the match without an auto.
+ * A launcher fault cuts that launcher's power (jammed) or runs it open loop (encoder fault) until
+ * the gunner retries it: the telemetry says which, and the LEDs flash LAUNCHER_FAULT meanwhile.
  * The flywheels idle at idleRPM until a launch is queued or firing, or the aim is on, then run at
  * the RPM for the distance.
  *
@@ -87,6 +91,10 @@ public class CompetitionTeleOp extends OpMode {
     public static int lockedRumbleMs = 300;
     public static int cancelledRumbleMs = 700;
     public static int collectOverRumbleMs = 300;
+
+    /** While a launcher has a fault, the LEDs flash LAUNCHER_FAULT this often, for FAULT_FLASH_SECONDS. */
+    private static final double FAULT_FLASH_INTERVAL_SECONDS = 2.0;
+    private static final double FAULT_FLASH_SECONDS = 0.3;
 
     /** The SDK's Gamepad.LED_DURATION_CONTINUOUS. */
     private static final int LED_CONTINUOUS = -1;
@@ -126,6 +134,7 @@ public class CompetitionTeleOp extends OpMode {
     /** Set while the gunner cancels their own aim or launch, so it doesn't rumble as "cancelled". */
     private boolean gunnerCancelling = false;
     private final ElapsedTime optionsHeld = new ElapsedTime();
+    private final ElapsedTime faultFlashTimer = new ElapsedTime();
     private boolean optionsWasDown = false, reZeroed = false;
     private String lastFeedback = "";
     /** The driver's INIT choice: start from the auto's saved pose (true) or the default (false). */
@@ -257,6 +266,10 @@ public class CompetitionTeleOp extends OpMode {
             drive.readDriver(gamepad1);
         }
         readiness.update(camera, hiveTarget);
+        if (hasLauncherFault() && faultFlashTimer.seconds() > FAULT_FLASH_INTERVAL_SECONDS) {
+            leds.flash(RobotState.LAUNCHER_FAULT, FAULT_FLASH_SECONDS);
+            faultFlashTimer.reset();
+        }
         leds.update();
 
         shotRequested = false;
@@ -330,6 +343,7 @@ public class CompetitionTeleOp extends OpMode {
                 shotRequested = true;
             }
         }
+        if (gamepad2.triangleWasPressed()) retryFaultedLaunchers();
         if (gamepad2.dpadUpWasPressed()) Scheduler.schedule(cameraUp);  // ends a collect (higher priority)
         if (gamepad2.dpadDownWasPressed()) {
             // Lowering it cancels the gunner's own aim and launches
@@ -337,6 +351,22 @@ public class CompetitionTeleOp extends OpMode {
             cancelLaunches(true);
             Scheduler.schedule(cameraDown);
         }
+    }
+
+    private boolean hasLauncherFault() {
+        return pollenLauncher.getHealth() != Flywheel.Health.OK || nectarLauncher.getHealth() != Flywheel.Health.OK;
+    }
+
+    /**
+     * Clears each launcher's fault so it runs closed loop again. If the wheel is still jammed, or its
+     * encoder still reads nothing, the fault comes back after Flywheel.faultSeconds.
+     */
+    private void retryFaultedLaunchers() {
+        if (!hasLauncherFault()) return;
+        for (Flywheel launcher : new Flywheel[]{pollenLauncher, nectarLauncher}) {
+            if (launcher.getHealth() != Flywheel.Health.OK) launcher.reset();
+        }
+        feedback(gamepad2, queuedRumbleMs, "Gunner: launcher fault retried");
     }
 
     private void toggleLaunch(LaunchCommands.Launch launch) {
@@ -454,6 +484,12 @@ public class CompetitionTeleOp extends OpMode {
 
     private void showTelemetry() {
         status.addTelemetry(telemetryM);
+        if (pollenLauncher.getHealth() != Flywheel.Health.OK) {
+            telemetryM.addLine("Pollen launcher FAULT: " + pollenLauncher.faultMessage() + " (gunner triangle retries)");
+        }
+        if (nectarLauncher.getHealth() != Flywheel.Health.OK) {
+            telemetryM.addLine("Nectar launcher FAULT: " + nectarLauncher.faultMessage() + " (gunner triangle retries)");
+        }
         telemetryM.addData("Alliance", alliance);
         telemetryM.addData("Driver", collectCommand != null && collectCommand.isScheduled() ? "COLLECTING"
                 : intakeOut.isScheduled() ? "INTAKE OUT" : intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");

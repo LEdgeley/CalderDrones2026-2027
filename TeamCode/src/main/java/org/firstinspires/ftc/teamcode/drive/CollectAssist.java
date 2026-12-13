@@ -211,7 +211,9 @@ public class CollectAssist {
             case FINISHING:
                 intake.update();
                 if (stateSeconds() > intakeAfterSeconds) {
-                    intake.stop();
+                    // The collect's Ivy command has already ended, so the driver may have the intake
+                    // running out (L2) by now: leave that alone
+                    if (!intake.isReversing()) intake.stop();
                     setState(State.IDLE);
                 }
                 break;
