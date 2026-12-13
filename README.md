@@ -6,6 +6,8 @@ The code runs on the real robot and in the team's PC simulator (the BIOBUZZ sim,
 
 The SDK's own README, with its release history, is kept at [doc/FTC_SDK_README.md](doc/FTC_SDK_README.md).
 
+**New to the team?** Start with the [onboarding guide](TeamCode/docs/onboarding.md). It explains the project structure, the libraries we use and why, and the Java features the code relies on.
+
 ## Overview
 
 The robot code is under `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/`. It covers:
@@ -25,11 +27,12 @@ Packages under `teamcode/`:
 | `drive` | `TeleOpDrive` (TeleOp drive controls and heading lock) and `CollectAssist` (auto-collect) |
 | `flywheel` | `Flywheel`, velocity control for a launcher, with fault detection |
 | `gates` | `Gates`, the Pollen and Nectar feed servos |
-| `helpers` | `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `SystemStatus` |
+| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `SystemStatus`, `Units` |
 | `intake` | `Intake`, the intake motor and pickup detection from motor current |
 | `kiwi` | `Kiwi` drivetrain and its `KiwiConfig` |
 | `launch` | RPM tables, the flight model, scoring positions and shot quality |
 | `leds` | `Leds` (REV Blinkin) and `RobotState` |
+| `multilimelight` | Lets the Control Hub use two Limelights at once. Copied unchanged from [LEdgeley/ftc-multi-limelight](https://github.com/LEdgeley/ftc-multi-limelight): change it there and copy it across, so the two stay in sync |
 | `opmodes` | `auto` (the Looping Autos and `TestAuto`) and `teleop` (Competition, test and tuning OpModes) |
 | `pedro` | Pedro Pathing `Constants` (drivetrain, localizer, Foresight) and `Tuning`, the tuner entry points; `pedro/procedures` holds the tuner procedures |
 | `vision` | `LimelightCamera`, `HiveTarget`, `HiveAim`, `LimelightConstants`, `FloorBall`, `PoseHistory` |
@@ -50,8 +53,12 @@ Names are as they appear on the Driver Station. "Robot" means the real robot, "S
 | SIM Red 2 Looping Auto | Sim | `Red2LoopingAuto` | As above, Red 2 station | Sim |
 | SIM Blue 1 Looping Auto | Sim | `Blue1LoopingAuto` | As above, Blue 1 station | Sim |
 | SIM Blue 2 Looping Auto | Sim | `Blue2LoopingAuto` | As above, Blue 2 station | Sim |
+| Purist TeleOp | Test | `PuristTeleOp` | Sticks straight to the three wheels, with no Pedro: for checking the wheels' names and directions | Robot |
+| Multi Limelight Example | Vision | `MultiLimelightExample` | Shows two Limelights (`limelightFront`, `limelightBack`) on the Driver Station | Robot |
 | Fly Me To The Wheel | Tuning | `FlyMeToTheWheel` | Holds one flywheel at a target RPM | Tuning |
 | Flywheel Tuner | Tuning | `FlywheelTuner` | Feedforward, step and shot tests for a flywheel's gains | Tuning |
+| Flywheel Characterization | Tuning | `FlywheelCharacterization` | Runs one launcher and logs each launch it detects, to line up with slow-motion video | Tuning |
+| LED Strobe | Tuning | `LedStrobe` | Flashes a Blinkin strobe pattern, for measuring a camera's rolling-shutter readout | Tuning |
 
 The Looping Autos share their code in `LoopingAuto`, and each station's class only sets its alliance and starting spot.
 
@@ -59,7 +66,7 @@ The Pedro tuners are registered with `@Tuner` in `pedro/Tuning.java`, so they ap
 
 ## Robot configuration names
 
-Each name below must match the robot configuration exactly. Most parts check for their devices at INIT and disable only themselves if one is missing. Missing devices are listed on telemetry as `... DISABLED: "name" not found` (see `helpers/Devices.java` and `helpers/SystemStatus.java`). The rest of the robot keeps running.
+Each name below must match the robot configuration exactly. They are all defined in `helpers/HardwareNames.java`. Most parts check for their devices at INIT and disable only themselves if one is missing. Missing devices are listed on telemetry as `... DISABLED: "name" not found` (see `helpers/Devices.java` and `helpers/SystemStatus.java`). The rest of the robot keeps running.
 
 | Name | Device type | Notes | If missing |
 | --- | --- | --- | --- |
@@ -78,7 +85,7 @@ Each name below must match the robot configuration exactly. Most parts check for
 
 The hub is found with `hardwareMap.getAll(LynxModule.class)` for bulk reads, so it has no name to configure.
 
-Tuners ask for some names at run time, with these defaults: `PollenFlywheel` (Fly Me To The Wheel) and `Launcher` (Flywheel Tuner), both set in Panels, `motorA`, `motorB` and `motorC` (Kiwi Tuner), `imu` (the IMU tuners), `pinpoint` (Pinpoint Tuner) and `otos` (OTOS Tuner).
+Tuners ask for some names at run time, with these defaults: `PollenLauncher` (Fly Me To The Wheel and Flywheel Tuner, both set in Panels; note this differs from `PollenFlywheel` above), `motorA`, `motorB` and `motorC` (Kiwi Tuner), `imu` (the IMU tuners), `pinpoint` (Pinpoint Tuner) and `otos` (OTOS Tuner).
 
 ## Controls
 
@@ -146,7 +153,7 @@ Panels is the live dashboard for the robot. Values marked `@Configurable` in the
 
 ### Drive constants and the sim
 
-`pedro/Constants.java` holds the real robot's drive constants. The Pinpoint values marked TODO and the Foresight gains are placeholders until the robot is tuned. Until then `Constants.foresightTuned` is false, and the TeleOp heading lock uses PID instead of Foresight. Set it to true once the Foresight tuner's results are in.
+`pedro/Constants.java` holds the real robot's drive constants. The Pinpoint and Foresight values were tuned on the robot in November 2026, and `Constants.foresightTuned` is true, so the TeleOp heading lock uses Foresight. Set it to false (and the heading lock falls back to PID) if the Foresight gains no longer suit the robot.
 
 The BIOBUZZ sim ([LEdgeley/BioBuzzSim](https://github.com/LEdgeley/BioBuzzSim)) keeps its own values out of TeamCode: its `vhub/sim-overrides.txt` sets them on `Constants`' public static fields by name, for example `Constants.foresightTuned = true`. Keep the names `drivetrainConfig`, `localizerConfig`, `foresightConfig` and `foresightTuned` as they are; `ConstantsTest` fails if one is renamed or made final.
 
@@ -177,7 +184,7 @@ $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:\Users\Public"
 .\gradlew :TeamCode:testDebugUnitTest
 ```
 
-Change the JBR path if Android Studio is installed somewhere else.
+Change the JBR path if Android Studio is installed somewhere else. If Gradle says it `could not open ... jvm.cfg`, the path is wrong: an Android Studio update can install to a new folder such as `C:\Program Files\Android\Android Studio1`, leaving an incomplete old one behind.
 
 ## More
 
