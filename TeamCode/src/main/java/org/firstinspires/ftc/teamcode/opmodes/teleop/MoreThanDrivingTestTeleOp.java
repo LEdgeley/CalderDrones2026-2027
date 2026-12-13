@@ -36,7 +36,7 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * Square          Auto-aim at our HIVE until the right stick is turned
  * Cross           Collect the nearest Pollen or Nectar of ours (CollectAssist); press again, or move
  *                 a stick, to cancel
- * Triangle        Intake on / off by hand, without the collect (cancels a collect that's running)
+ * Triangle        Intake deploy / stow by hand, without the collect (cancels a collect that's running)
  * Right trigger   Feed a Pollen (only when its flywheel is at speed)
  * Left trigger    Feed a Nectar (only when its flywheel is at speed)
  *
@@ -80,8 +80,6 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
     private Intake intake;
     private CollectAssist collect;  // null when the drive is disabled
     private boolean wasCollecting = false;
-    /** The intake turned on by hand (triangle), not by a collect. */
-    private boolean manualIntake = false;
 
     private Leds leds;
     private final ElapsedTime faultFlashTimer = new ElapsedTime();
@@ -128,6 +126,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         if (drive != null) drive.start();
         nectarLauncher.reset();
         pollenLauncher.reset();
+        intake.allowDeploy();  // the intake stays stowed through INIT
     }
 
     @Override
@@ -166,22 +165,20 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
             nectarLauncher.shotFired();
         }
 
-        // Triangle turns the intake on or off by hand. During a collect (or the moment it runs the intake on after
-        // one) it cancels the collect, which stops the intake, and turns the intake on.
+        // Triangle deploys or stows the intake by hand. During a collect (or the moment it runs the intake on
+        // after one) it first cancels the collect, which puts the intake back as the collect found it.
         if (gamepad1.triangleWasPressed()) {
             if (collect != null && collect.getState() != CollectAssist.State.IDLE) collect.cancel();
-            manualIntake = !manualIntake;
-            if (manualIntake) intake.run(); else intake.stop();
+            if (intake.isDeployed()) intake.stow(); else intake.deploy();
         }
 
-        // Cross collects the nearest ball of ours; cross again or moving a stick cancels. A collect runs the intake
-        // itself and stops it at the end, so it takes over from the hand switch.
+        // Cross collects the nearest ball of ours; cross again or moving a stick cancels. A collect deploys the
+        // intake itself, and at the end stows it again unless it was already deployed by hand.
         if (collect != null) {
             if (gamepad1.crossWasPressed()) {
                 if (collect.isActive()) {
                     collect.cancel();
                 } else {
-                    manualIntake = false;
                     collect.start();
                 }
             } else if (collect.isActive() && sticksMoved()) {
@@ -190,7 +187,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
             collect.update(camera.findBalls(), alliance);
         }
         boolean collecting = collect != null && collect.isActive();
-        if (manualIntake) intake.update();
+        if (!collecting) intake.update();  // the collect updates it itself; does nothing while stowed
 
         if (drive != null && !collecting) {
             // After a collect, hold the heading it left the robot at
@@ -216,7 +213,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
 
     @Override
     public void stop() {
-        intake.stop();
+        intake.stow();
         camera.stop();
     }
 
@@ -238,7 +235,11 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
             telemetryM.addLine("Nectar launcher FAULT: " + nectarLauncher.faultMessage());
         }
         telemetryM.addData("Alliance", alliance);
-        telemetryM.addData("Intake", manualIntake ? "On (triangle)" : intake.isRunning() ? "On (collect)" : "Off");
+        telemetryM.addData("Intake", intake.getState());
+        if (intake.isDeployed()) {
+            telemetryM.addData("Intake RPM", intake.getRpm());
+            telemetryM.addData("Intake Baseline RPM", intake.getBaselineRpm());
+        }
         if (drive != null) {
             telemetryM.addData("Auto Aim", !drive.isAiming() ? "Off" : (hiveAim.isFromVision() ? "Vision" : "Odometry"));
             telemetryM.addData("Shot Position", shotQuality);

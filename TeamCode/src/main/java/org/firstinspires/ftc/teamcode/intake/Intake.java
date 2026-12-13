@@ -5,140 +5,233 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.hardware.Servo;
 
-import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.helpers.Devices;
 import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
+import java.util.function.DoubleSupplier;
+
 /**
- * The intake: one motor (or a CR servo on a motor port) that pulls balls in. PLACEHOLDER until the
- * intake is built: the motor name, direction, power and pickup settings all need setting.
+ * The intake: two wheels that spin around a nearly vertical axis, both driven by one motor
+ * (IntakeMotor). The wheels sit on sprung arms, and two servos (IntakeServoLeft and
+ * IntakeServoRight) swing the arms between two positions:
  *
- * Pickup detection from motor current: a ball being pulled through loads the rollers, so the current
- * jumps above what the motor draws spinning freely. While running, update() keeps a slow average of
- * the free-running current (the baseline) and reports a pickup when the current stays more than
- * pickupCurrentRiseAmps above it for pickupHoldMs. The surge as the motor starts is ignored.
- * A colour or distance sensor in the intake would be more reliable; hasPickedUp() is where it would go.
+ *  STOWED    Arms tucked into the robot, so it fits in the sizing cube. Motor stopped.
+ *  DEPLOYED  Arms out, ready to pull in Pollen and Nectar. Motor running inwards.
+ *  REJECTING Arms out, motor running outwards to push a ball back out.
  *
- * Motor current isn't in the bulk read, so each update() while running costs a slow hardware read.
- * If the motor isn't in the configuration, the intake is disabled and never reports a pickup.
+ * deploy(), stow() and reject() move between them. Stowing always stops the motor, and deploying
+ * always starts it.
+ *
+ * Init rule: creating an Intake stows the arms, and the intake stays stowed until the OpMode calls
+ * allowDeploy() once it has started. Until then deploy() and reject() do nothing. So call
+ * allowDeploy() in start() (or after waitForStart() in a LinearOpMode), never in init().
+ *
+ * Pickup detection: the motor runs at a fixed power, so while the wheels spin freely its speed is
+ * steady. When the wheels grab a ball they slow down for a moment. update() keeps a slow average
+ * of the free-running speed (the baseline) and reports a pickup when the speed stays more than
+ * pickupDropPercent below it for pickupHoldMs. The first startupIgnoreMs after deploying are
+ * ignored while the motor speeds up. The speed comes from the motor's encoder, which is part of
+ * the bulk read, so this doesn't slow the loop down.
+ * ALL THE PICKUP NUMBERS ARE GUESSES and need tuning on the robot: watch "Intake RPM" and
+ * "Intake Baseline RPM" on telemetry as a ball goes in, and set pickupDropPercent between the dip
+ * you see with a ball and the wobble you see without one.
+ *
+ * If the motor isn't in the configuration, the motor parts do nothing and no pickup is ever
+ * reported. If a servo is missing, that arm just doesn't move. Either way missingDevices() says so.
  */
 @Configurable
 public class Intake {
-    public static String motorName = HardwareNames.INTAKE;
-    public static DcMotorSimple.Direction direction = DcMotorSimple.Direction.FORWARD;
-    public static double power = 1.0;
+    public enum State { STOWED, DEPLOYED, REJECTING }
 
-    /** A pickup is the current this far above the free-running baseline... */
-    public static double pickupCurrentRiseAmps = 1.0;
+    // ---------------- Motor ----------------
+
+    /** Which way the motor turns for positive power (positive power pulls balls in). PLACEHOLDER. */
+    public static DcMotorSimple.Direction direction = DcMotorSimple.Direction.FORWARD;
+    /** Motor power while pulling balls in, 0 to 1. */
+    public static double inPower = 1.0;
+    /** Motor power while pushing a ball out, 0 to 1 (the code makes it run backwards). */
+    public static double rejectPower = 1.0;
+    /** How long reject() runs the motor outwards before the intake stows (used by RobotCommands.rejectBall). */
+    public static double rejectSeconds = 0.5;
+
+    // ---------------- Servos ----------------
+    // Each servo has its own positions, because mirrored servos usually need different values.
+    // PLACEHOLDERS: find the real ones with the servos on the robot.
+
+    public static double leftStowedPosition = 0.0;
+    public static double leftDeployedPosition = 1.0;
+    public static double rightStowedPosition = 1.0;
+    public static double rightDeployedPosition = 0.0;
+
+    // ---------------- Pickup detection (all need tuning) ----------------
+
+    /**
+     * Encoder counts for one turn of the motor's output shaft. 28 is one turn of a goBILDA or REV
+     * motor itself, before its gearbox: for the output shaft, multiply 28 by the gearbox ratio.
+     * This only changes the RPM shown on telemetry. The pickup test uses a percentage, so it works
+     * even if this is wrong.
+     */
+    public static double countsPerRev = 28.0;
+    /** A pickup is the speed this many percent below the free-running baseline... */
+    public static double pickupDropPercent = 15.0;
     /** ...for at least this long. */
-    public static double pickupHoldMs = 60;
-    /** Current is ignored for this long after starting, while the motor spins up. */
-    public static double startupIgnoreMs = 250;
-    /** Time constant of the baseline's average. */
+    public static double pickupHoldMs = 40;
+    /** The speed is ignored for this long after deploying, while the motor speeds up. */
+    public static double startupIgnoreMs = 300;
+    /** How quickly the baseline follows the free-running speed, in seconds. Bigger is slower. */
     public static double baselineTimeConstantSeconds = 0.3;
 
-    private final DcMotorEx motor;  // null when the intake is disabled
-    private final ElapsedTime runTimer = new ElapsedTime();
-    private final ElapsedTime riseTimer = new ElapsedTime();
-    private final ElapsedTime loopTimer = new ElapsedTime();
+    private final DcMotorEx motor;          // null when missing
+    private final Servo leftServo;          // null when missing
+    private final Servo rightServo;         // null when missing
+    private final DoubleSupplier clock;     // seconds; tests use a fake clock
 
-    private boolean running = false;
-    private boolean reversing = false;
-    private boolean rising = false;
+    private State state = State.STOWED;
+    private boolean deployAllowed = false;
+
+    // Pickup detection
+    private double deployedAt = 0;          // clock time of the last deploy()
+    private double lastUpdateAt = 0;        // clock time of the last update()
+    private double dipStartedAt = 0;        // clock time the current dip began
+    private boolean dipping = false;
     private boolean pickedUp = false;
-    private double baselineAmps = Double.NaN;
-    private double currentAmps = 0;
+    private double rpm = 0;
+    private double baselineRpm = Double.NaN;  // NaN until the first reading after startup
 
     public Intake(HardwareMap hardwareMap) {
-        motor = Devices.get(hardwareMap, DcMotorEx.class, motorName, m -> {
+        this(hardwareMap, () -> System.nanoTime() * 1e-9);
+    }
+
+    /** For tests: takes the clock, in seconds. */
+    Intake(HardwareMap hardwareMap, DoubleSupplier clock) {
+        this.clock = clock;
+        motor = Devices.get(hardwareMap, DcMotorEx.class, HardwareNames.INTAKE_MOTOR, m -> {
             m.setDirection(direction);
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);  // plain power; the encoder still counts
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+            m.setPower(0);
         });
+        // Stow straight away, during INIT
+        leftServo = Devices.get(hardwareMap, Servo.class, HardwareNames.INTAKE_SERVO_LEFT,
+                s -> s.setPosition(leftStowedPosition));
+        rightServo = Devices.get(hardwareMap, Servo.class, HardwareNames.INTAKE_SERVO_RIGHT,
+                s -> s.setPosition(rightStowedPosition));
     }
 
-    public boolean isAvailable() {
-        return motor != null;
-    }
-
-    /** The motor's name in quotes if it's missing, otherwise "". */
+    /** Names of missing intake devices in quotes, or "" if all three were found. */
     public String missingDevices() {
-        return Devices.missing(motor, motorName);
+        return Devices.join(
+                Devices.missing(motor, HardwareNames.INTAKE_MOTOR),
+                Devices.missing(leftServo, HardwareNames.INTAKE_SERVO_LEFT),
+                Devices.missing(rightServo, HardwareNames.INTAKE_SERVO_RIGHT));
     }
 
-    /** Start pulling balls in. Clears any earlier pickup. */
-    public void run() {
-        if (!running && motor != null) motor.setPower(power);
-        reversing = false;
-        if (!running) {
-            runTimer.reset();
-            loopTimer.reset();
-            baselineAmps = Double.NaN;
+    /** Call once the OpMode has started (not in INIT). Until then the intake stays stowed. */
+    public void allowDeploy() {
+        deployAllowed = true;
+    }
+
+    /** Swing the arms out and run the motor inwards. Clears any earlier pickup. */
+    public void deploy() {
+        if (!deployAllowed) return;
+        if (state != State.DEPLOYED) {
+            setArms(true);
+            setMotorPower(inPower);
+            state = State.DEPLOYED;
         }
-        running = true;
-        rising = false;
+        // Start the pickup detection afresh
+        deployedAt = clock.getAsDouble();
+        lastUpdateAt = deployedAt;
+        baselineRpm = Double.NaN;
+        dipping = false;
         pickedUp = false;
     }
 
-    public void stop() {
-        if ((running || reversing) && motor != null) motor.setPower(0);
-        running = false;
-        reversing = false;
+    /** Tuck the arms in and stop the motor. */
+    public void stow() {
+        if (state == State.STOWED) return;
+        setMotorPower(0);
+        setArms(false);
+        state = State.STOWED;
     }
 
-    /** Run the rollers outwards, to spit a ball out or clear a jam. run() or stop() ends it. */
-    public void reverse() {
-        if (!reversing && motor != null) motor.setPower(-power);
-        running = false;
-        reversing = true;
+    /**
+     * Run the motor outwards to push a ball back out, with the arms out. It carries on until
+     * deploy() or stow(): RobotCommands.rejectBall does this for rejectSeconds, then stows.
+     */
+    public void reject() {
+        if (!deployAllowed || state == State.REJECTING) return;
+        setArms(true);
+        setMotorPower(-rejectPower);
+        state = State.REJECTING;
     }
 
-    public boolean isReversing() {
-        return reversing;
+    public State getState() {
+        return state;
     }
 
-    public boolean isRunning() {
-        return running;
+    /** Arms out, whether pulling in or rejecting. */
+    public boolean isDeployed() {
+        return state != State.STOWED;
     }
 
-    /** Call every loop while running: watches the current for a pickup. */
+    public boolean isRejecting() {
+        return state == State.REJECTING;
+    }
+
+    /** Call every loop while deployed: watches the motor's speed for a pickup. */
     public void update() {
-        if (!running || motor == null) return;
-        double dt = loopTimer.seconds();
-        loopTimer.reset();
-        if (runTimer.milliseconds() < startupIgnoreMs) return;
+        if (state != State.DEPLOYED || motor == null) return;
+        double now = clock.getAsDouble();
+        double dt = now - lastUpdateAt;
+        lastUpdateAt = now;
+        rpm = motor.getVelocity() / countsPerRev * 60.0;
+        if ((now - deployedAt) * 1000 < startupIgnoreMs) return;
 
-        currentAmps = motor.getCurrent(CurrentUnit.AMPS);
-        if (Double.isNaN(baselineAmps)) {
-            baselineAmps = currentAmps;
+        // The first reading after startup becomes the baseline
+        if (Double.isNaN(baselineRpm)) {
+            baselineRpm = rpm;
             return;
         }
-        if (currentAmps > baselineAmps + pickupCurrentRiseAmps) {
-            if (!rising) {
-                rising = true;
-                riseTimer.reset();
-            } else if (riseTimer.milliseconds() >= pickupHoldMs) {
-                pickedUp = true;
+
+        double dipLimit = baselineRpm * (1 - pickupDropPercent / 100);
+        if (rpm < dipLimit) {
+            if (!dipping) {
+                dipping = true;
+                dipStartedAt = now;
             }
+            if ((now - dipStartedAt) * 1000 >= pickupHoldMs) pickedUp = true;
         } else {
-            rising = false;
-            // Only follow the current while it's free-running, so a pickup doesn't raise the baseline
+            dipping = false;
+            // Only follow the speed while the wheels spin freely, so a dip doesn't drag the baseline down
             double alpha = dt / (baselineTimeConstantSeconds + dt);
-            baselineAmps += alpha * (currentAmps - baselineAmps);
+            baselineRpm += alpha * (rpm - baselineRpm);
         }
     }
 
-    /** Whether a ball has been picked up since run(). */
+    /** Whether a ball has been picked up since the last deploy(). */
     public boolean hasPickedUp() {
         return pickedUp;
     }
 
-    public double getCurrentAmps() {
-        return currentAmps;
+    /** The motor's speed at the last update(). */
+    public double getRpm() {
+        return rpm;
     }
 
-    public double getBaselineAmps() {
-        return baselineAmps;
+    /** The free-running speed the pickup test compares against (NaN just after deploying). */
+    public double getBaselineRpm() {
+        return baselineRpm;
+    }
+
+    private void setArms(boolean deployed) {
+        if (leftServo != null) leftServo.setPosition(deployed ? leftDeployedPosition : leftStowedPosition);
+        if (rightServo != null) rightServo.setPosition(deployed ? rightDeployedPosition : rightStowedPosition);
+    }
+
+    private void setMotorPower(double power) {
+        if (motor != null) motor.setPower(power);
     }
 }

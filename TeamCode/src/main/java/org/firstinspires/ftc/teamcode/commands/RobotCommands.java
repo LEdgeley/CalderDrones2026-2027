@@ -4,12 +4,12 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.behaviors.BlockedBehavior;
 import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.ivy.behaviors.InterruptedBehavior;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.drive.CollectAssist;
 import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Auto-collect, the intake and the camera, as Ivy commands. */
@@ -35,28 +35,40 @@ public final class RobotCommands {
                 .setInterruptedBehavior(InterruptedBehavior.END);
     }
 
-    /** The intake running in until cancelled. Suspended by intake-out and auto-collect, then carries on. */
+    /**
+     * The intake deployed and pulling in until cancelled, then stowed. Auto-collect suspends it, and
+     * it carries on afterwards. Cancel it before scheduling rejectBall, or it would deploy the intake
+     * again as soon as the reject has stowed it.
+     */
     public static Command intakeIn(Intake intake) {
         return Command.build()
-                .setStart(intake::run)
+                .setStart(intake::deploy)
                 .setExecute(() -> {
-                    if (!intake.isRunning()) intake.run();  // after a suspension
+                    // After a suspension the intake may have been stowed or left rejecting
+                    if (intake.getState() != Intake.State.DEPLOYED) intake.deploy();
                     intake.update();
                 })
                 .setEnd(end -> {
-                    if (end != EndCondition.SUSPENDED) intake.stop();
+                    if (end != EndCondition.SUSPENDED) intake.stow();
                 })
                 .requiring(Requirements.INTAKE)
                 .setPriority(Requirements.MANUAL)
                 .setInterruptedBehavior(InterruptedBehavior.SUSPEND);
     }
 
-    /** The intake running out while held() is true. */
-    public static Command intakeOut(Intake intake, BooleanSupplier held) {
+    /**
+     * Push a ball back out (e.g. when the robot is holding too many): the intake runs outwards for
+     * Intake.rejectSeconds, then stows with the motor stopped. Cancelling it early also stows.
+     */
+    public static Command rejectBall(Intake intake) {
+        ElapsedTime timer = new ElapsedTime();
         return Command.build()
-                .setStart(intake::reverse)
-                .setDone(() -> !held.getAsBoolean())
-                .setEnd(end -> intake.stop())
+                .setStart(() -> {
+                    timer.reset();
+                    intake.reject();
+                })
+                .setDone(() -> timer.seconds() >= Intake.rejectSeconds)
+                .setEnd(end -> intake.stow())
                 .requiring(Requirements.INTAKE)
                 .setPriority(Requirements.DRIVER_ASSIST)
                 .setInterruptedBehavior(InterruptedBehavior.END)

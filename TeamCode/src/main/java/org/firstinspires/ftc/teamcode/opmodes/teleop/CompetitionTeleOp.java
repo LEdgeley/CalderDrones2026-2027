@@ -47,7 +47,7 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  *   Left stick       Drive                       Right stick  Turn (cancels the gunner's aim)
  *   L1 / R1 held     Crawl / sprint (else walk)  Circle       Field- / robot-centric
  *   Cross            Auto-collect (again, or any stick, cancels); lowers the camera
- *   R2               Intake in on/off            L2 held      Intake out
+ *   R2               Intake deploy/stow          L2           Reject a ball, then stow
  *   Options held     Re-zero the field heading   Triangle     Cancel everything
  * Gunner:
  *   R2 / L2          Launch Pollen / Nectar: queued until ready (again cancels)
@@ -129,7 +129,7 @@ public class CompetitionTeleOp extends OpMode {
     private ShotQuality shotQuality;
 
     // Commands
-    private Command manualTranslation, headingLock, collectCommand, intakeIn, intakeOut, cameraUp, cameraDown;
+    private Command manualTranslation, headingLock, collectCommand, intakeIn, rejectBall, cameraUp, cameraDown;
     private DriveCommands.Aim aim;
     private LaunchCommands.Launch pollenLaunch, nectarLaunch;
     private LaunchCommands.FireAll fireAll;
@@ -196,7 +196,7 @@ public class CompetitionTeleOp extends OpMode {
         fireAll = new LaunchCommands.FireAll(conditions, () -> gamepad2.right_bumper, pollen, nectar);
 
         intakeIn = RobotCommands.intakeIn(intake);
-        intakeOut = RobotCommands.intakeOut(intake, () -> gamepad1.left_trigger > 0.5);
+        rejectBall = RobotCommands.rejectBall(intake);
         cameraUp = RobotCommands.moveCamera(camera, LimelightCamera.Mode.TAGS);
         cameraDown = RobotCommands.moveCamera(camera, LimelightCamera.Mode.FLOOR);
 
@@ -243,6 +243,7 @@ public class CompetitionTeleOp extends OpMode {
         bulkCache.clear();
         nectarLauncher.reset();
         pollenLauncher.reset();
+        intake.allowDeploy();  // the intake stays stowed through INIT
         if (drive != null) {
             drive.start();
             Scheduler.schedule(manualTranslation, headingLock);
@@ -328,7 +329,11 @@ public class CompetitionTeleOp extends OpMode {
                 Scheduler.schedule(intakeIn);
             }
         }
-        if (gamepad1.leftTriggerWasPressed()) Scheduler.schedule(intakeOut);
+        if (gamepad1.leftTriggerWasPressed()) {
+            // Cancel intake-in first, or it would deploy the intake again once the reject stows it
+            if (intakeIn.isScheduled()) intakeIn.cancel();
+            Scheduler.schedule(rejectBall);
+        }
         if (gamepad1.triangleWasPressed()) cancelEverything();
         reZeroHeading();
 
@@ -411,8 +416,8 @@ public class CompetitionTeleOp extends OpMode {
         if (aim != null && aim.isScheduled()) aim.cancel();
         cancelLaunches(false);
         if (intakeIn.isScheduled()) intakeIn.cancel();
-        if (intakeOut.isScheduled()) intakeOut.cancel();
-        intake.stop();
+        if (rejectBall.isScheduled()) rejectBall.cancel();
+        intake.stow();
         raiseCameraIfFree();
     }
 
@@ -465,7 +470,7 @@ public class CompetitionTeleOp extends OpMode {
 
         double[] driver;
         if (collectCommand != null && collectCommand.isScheduled()) driver = new double[]{0.6, 0, 1};
-        else if (intakeOut.isScheduled()) driver = new double[]{1, 0.3, 0};
+        else if (rejectBall.isScheduled()) driver = new double[]{1, 0.3, 0};
         else if (intakeIn.isScheduled()) driver = new double[]{0, 1, 0.6};
         else driver = dim(allianceColour());
         gamepad1.setLedColor(driver[0], driver[1], driver[2], LED_CONTINUOUS);
@@ -482,7 +487,7 @@ public class CompetitionTeleOp extends OpMode {
     @Override
     public void stop() {
         Scheduler.reset();
-        intake.stop();
+        intake.stow();
         camera.stop();
     }
 
@@ -496,7 +501,7 @@ public class CompetitionTeleOp extends OpMode {
         }
         telemetryM.addData("Alliance", alliance);
         telemetryM.addData("Driver", collectCommand != null && collectCommand.isScheduled() ? "COLLECTING"
-                : intakeOut.isScheduled() ? "INTAKE OUT" : intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");
+                : rejectBall.isScheduled() ? "REJECTING" : intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");
         telemetryM.addData("Gunner", aim != null && aim.isLocked() ? "AIM LOCKED" : aim != null && aim.isScheduled() ? "AIMING" : "IDLE");
         if (aim != null && aim.isScheduled()) {
             double error = Math.toDegrees(Angle.normalizeSigned(aimHeading - follower.pose().heading()));
