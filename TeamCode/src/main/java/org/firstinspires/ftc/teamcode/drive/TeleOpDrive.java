@@ -9,6 +9,7 @@ import com.pedropathing.follower.ManualDrive;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Vector2D;
 import com.pedropathing.utils.Angle;
+import com.pedropathing.utils.Control;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.RobotLog;
@@ -53,6 +54,8 @@ public class TeleOpDrive {
     public static double foresightKS = 0.03;
     public static double foresightKSDeadbandDegrees = 0.5;
     public static double brakeScale = 0.6;
+    // Most turn power used to brake a rotation (from Pedro fix 9af0aae; 0.3 is the library value)
+    public static double maxBrakingTurn = 0.3;
 
     // Driver input tuning
     public static double turnDeadband = 0.05;
@@ -284,15 +287,21 @@ public class TeleOpDrive {
      * where the robot is now, so this brakes it.
      */
     private double foresightTurn() {
+        // Backport of Pedro Pathing commit 9af0aae ("Patch headingLock()"), which is on Pedro's
+        // main but not in 3.0.2. Once a release with it is out, consider switching to
+        // ManualDrive.headingLock(Constants.foresightConfig, ...) and removing maxBrakingTurn.
         Vector2D brake = Constants.foresightConfig.headingBrakeCoefficients.get();
         double omega = angularVelocity;
         double stop = brakeScale * (brake.x() * omega + brake.y() * omega * omega * Math.signum(omega));
-        double error = Angle.normalizeSigned(targetHeading - heading) - stop;
+        // Wrap again after taking off the stop distance, so the error cannot jump near +/-180 degrees
+        double error = Angle.normalizeSigned(Angle.normalizeSigned(targetHeading - heading) - stop);
         double turn = foresightKP * error;
         if (Math.abs(error) > Math.toRadians(foresightKSDeadbandDegrees)) {
             turn += Math.signum(error) * foresightKS;
         }
-        return Math.max(-1.0, Math.min(1.0, turn));
+        turn = Math.max(-1.0, Math.min(1.0, turn));
+        // Cap only the power that opposes the rotation (braking), as the library fix does
+        return Control.clampBrakingPower(turn, omega, maxBrakingTurn);
     }
 
     private void lockHeading() {
