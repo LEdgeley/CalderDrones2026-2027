@@ -25,6 +25,7 @@ import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
+import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.intake.Intake;
@@ -81,6 +82,8 @@ public class CompetitionTeleOp extends OpMode {
      * above the shooting RPM (about 4000 here) to switch idling off.
      */
     public static double idleRPM = 1500;
+    /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
+    public static boolean drawOnField = true;
 
     // Rumbles (ms)
     public static int queuedRumbleMs = 120;
@@ -266,6 +269,7 @@ public class CompetitionTeleOp extends OpMode {
         setFlywheels(pose);
         Scheduler.execute();
         if (mixer != null) mixer.flush();
+        if (drawOnField) FieldDrawing.draw(follower);
         showLightBars();
 
         if (telemetryM.getShouldUpdateLines()) {

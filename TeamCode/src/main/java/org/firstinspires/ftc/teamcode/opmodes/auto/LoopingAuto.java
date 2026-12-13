@@ -20,6 +20,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
+import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.launch.LaunchModel;
@@ -77,6 +78,8 @@ public abstract class LoopingAuto extends LinearOpMode {
     public static double flowerBackOffInches = 5;
     public static double flowerPushMs = 2500;
     public static double flowerBackOffMs = 700;
+    /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
+    public static boolean drawOnField = true;
 
 
     protected static final PoseFactory poseFactory = PoseFactory.degrees();
@@ -255,6 +258,7 @@ public abstract class LoopingAuto extends LinearOpMode {
             follower.update();
             Scheduler.execute();
             updateAim();
+            if (drawOnField) FieldDrawing.draw(follower);
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
