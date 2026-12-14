@@ -29,7 +29,10 @@ import java.util.function.DoubleSupplier;
  *             fixed, so the robot doesn't turn round as it passes over the ball's spot. Once the
  *             ball passes under the camera, the robot carries on along the line using odometry.
  * It finishes when the intake reports a pickup or the robot passes the end of the line, then
- * runs the intake for intakeAfterSeconds more and tilts the camera back up. If their Nectar comes
+ * runs the intake for intakeAfterSeconds more and tilts the camera back up.
+ * When a collect ends, however it ends, the intake goes back to how the collect found it: stowed
+ * if it was stowed, or left deployed if the driver already had it deployed (so the arms don't
+ * swing in and straight back out again). If their Nectar comes
  * into the way while turning or driving, it goes back to SEARCHING and picks again. It gives up if
  * nothing suitable is seen for searchTimeoutSeconds. The collect as a whole, counted from start()
  * across SEARCHING, TURNING and DRIVING (and every trip back to SEARCHING), also gives up after
@@ -86,6 +89,8 @@ public class CollectAssist {
     /** While DRIVING: the line's heading and its end (Pedro inches). */
     private double lineHeading, endX, endY;
     private int ballsSeen = 0;
+    /** Whether the intake was already deployed when the collect started. */
+    private boolean intakeWasDeployed = false;
 
     public CollectAssist(Follower follower, LimelightCamera camera, Intake intake) {
         this(follower, camera, intake, () -> System.nanoTime() * 1e-9);
@@ -105,6 +110,9 @@ public class CollectAssist {
             result = "no floor camera";
             return;
         }
+        // A new collect started while the last one is finishing keeps the last one's answer, as the
+        // intake is only deployed now because of it
+        if (state != State.FINISHING) intakeWasDeployed = intake.isDeployed();
         Pose pose = follower.pose();
         holdX = pose.x();
         holdY = pose.y();
@@ -115,11 +123,11 @@ public class CollectAssist {
         result = "";
     }
 
-    /** Stop now: the intake stops, the camera tilts back up and the OpMode drives again. */
+    /** Stop now: the intake goes back as it was, the camera tilts back up and the OpMode drives again. */
     public void cancel() {
         if (state == State.IDLE) return;
         finish("cancelled");
-        intake.stop();
+        putIntakeBack();
         setState(State.IDLE);
     }
 
@@ -162,17 +170,18 @@ public class CollectAssist {
                     setState(State.TURNING);
                 } else if (stateSeconds() > searchTimeoutSeconds) {
                     finish("no ball of ours in reach");
+                    putIntakeBack();  // it may have been deployed for an earlier target
                     setState(State.IDLE);
                 }
                 break;
             case TURNING:
             case DRIVING:
                 if (balls != null && !trackTarget(balls, alliance, seenFrom)) {
-                    // Their Nectar is now in the way: stop here and pick again
+                    // Their Nectar is now in the way: stop here and pick again. The intake stays
+                    // deployed, as the next target will need it too.
                     holdX = pose.x();
                     holdY = pose.y();
                     holdHeading = pose.heading();
-                    intake.stop();
                     setState(State.SEARCHING);
                     break;
                 }
@@ -183,7 +192,7 @@ public class CollectAssist {
                     if (Math.abs(error) < Math.toRadians(aimToleranceDegrees)
                             && Math.abs(follower.twist().omega) < turnSettleRate) {
                         aimLine(pose);
-                        intake.run();
+                        intake.deploy();
                         setState(State.DRIVING);
                     }
                 } else {
@@ -211,9 +220,7 @@ public class CollectAssist {
             case FINISHING:
                 intake.update();
                 if (stateSeconds() > intakeAfterSeconds) {
-                    // The collect's Ivy command has already ended, so the driver may have the intake
-                    // running out (L2) by now: leave that alone
-                    if (!intake.isReversing()) intake.stop();
+                    putIntakeBack();
                     setState(State.IDLE);
                 }
                 break;
@@ -229,9 +236,9 @@ public class CollectAssist {
             telemetryM.addData("Collect Distance (m)",
                     Units.inchesToMetres(Math.hypot(targetX - pose.x(), targetY - pose.y())));
         }
-        if (intake.isRunning()) {
-            telemetryM.addData("Intake Current (A)", intake.getCurrentAmps());
-            telemetryM.addData("Intake Baseline (A)", intake.getBaselineAmps());
+        if (intake.isDeployed()) {
+            telemetryM.addData("Intake RPM", intake.getRpm());
+            telemetryM.addData("Intake Baseline RPM", intake.getBaselineRpm());
         }
         if (!result.isEmpty()) telemetryM.addData("Last Collect", result);
     }
@@ -310,6 +317,15 @@ public class CollectAssist {
         result = why;
         camera.setMode(LimelightCamera.Mode.TAGS);
         setState(State.FINISHING);
+    }
+
+    /**
+     * Stow the intake, unless it was deployed before the collect started, or the driver is
+     * rejecting a ball (the collect's Ivy command has ended by FINISHING, so they may have pressed
+     * L2 by then): leave those alone.
+     */
+    private void putIntakeBack() {
+        if (!intakeWasDeployed && !intake.isRejecting()) intake.stow();
     }
 
     private void setState(State newState) {

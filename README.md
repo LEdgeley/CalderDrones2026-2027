@@ -28,7 +28,7 @@ Packages under `teamcode/`:
 | `flywheel` | `Flywheel`, velocity control for a launcher, with fault detection |
 | `gates` | `Gates`, the Pollen and Nectar feed servos |
 | `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `SystemStatus`, `Units` |
-| `intake` | `Intake`, the intake motor and pickup detection from motor current |
+| `intake` | `Intake`, the intake motor, the two arm servos (stow / deploy) and pickup detection from the motor's speed |
 | `kiwi` | `Kiwi` drivetrain and its `KiwiConfig` |
 | `launch` | RPM tables, the flight model, scoring positions and shot quality |
 | `leds` | `Leds` (REV Blinkin) and `RobotState` |
@@ -78,7 +78,9 @@ Each name below must match the robot configuration exactly. They are all defined
 | `NectarFlywheel` | DC motor (`DcMotorEx`) | Nectar launcher's motor, direction forward. Through Bore as for Pollen. Its direction (`Flywheel.nectarEncoderReversed`) hasn't been checked on the robot yet. Nectar uses Pollen's tuned gains until the launcher redesign | Nectar launcher is disabled, as above |
 | `pollenGate` | Servo | Pollen feed gate. Open for `Gates.feedMs` per ball, at `Gates.pollenOpenPosition` / `pollenClosedPosition` | Pollen gate is disabled and never opens |
 | `nectarGate` | Servo | Nectar feed gate, at `Gates.nectarOpenPosition` / `nectarClosedPosition` | Nectar gate is disabled and never opens |
-| `intake` | DC motor (`DcMotorEx`) | Intake roller, direction forward, power 1.0. The code notes this is a placeholder until the intake is built. A CR servo on a motor port also works | Intake is disabled and never reports a pickup |
+| `IntakeMotor` | DC motor (`DcMotorEx`) with its encoder plugged in | Drives both intake wheels. Direction, powers and the pickup settings in `Intake` are placeholders until tuned on the robot | Motor parts do nothing and no pickup is ever reported |
+| `IntakeServoLeft` | Servo | Left intake arm. Stowed at INIT, deployed only after START (`Intake.leftStowedPosition` / `leftDeployedPosition`, placeholders) | That arm doesn't move |
+| `IntakeServoRight` | Servo | Right intake arm (`Intake.rightStowedPosition` / `rightDeployedPosition`, placeholders) | That arm doesn't move |
 | `limelight` | Limelight 3A (`Limelight3A`) | Vision. Pipeline 0 is AprilTags and pipeline 1 is the floor pipeline | Vision is disabled: no tags are seen, and the flywheels use the default speed |
 | `cameraTilt` | Servo | Swings the Limelight between shooting and intake pitch | Camera stays at the shooting pitch and FLOOR mode is unavailable |
 | `blinkin` | REV Blinkin LED Driver | Plugged into a servo port, and configured as "REV Blinkin LED Driver". The strip length (78 LEDs) is stored on the Blinkin itself | LEDs are disabled and the calls do nothing |
@@ -100,8 +102,8 @@ Gamepad 1 is the driver and gamepad 2 the gunner.
 | L1 / R1 held | Crawl / sprint (otherwise walk) |
 | Circle | Toggle field-centric and robot-centric |
 | Cross | Auto-collect the nearest Pollen or Nectar of ours. Press again, or move a stick, to cancel. Also lowers the camera |
-| R2 | Intake in, on or off |
-| L2 held | Intake out |
+| R2 | Intake deploy (arms out, wheels pulling in) or stow (arms in, motor off) |
+| L2 | Reject a ball: run the wheels outwards for `Intake.rejectSeconds`, then stow |
 | Options held (0.5 s) | Re-zero the field heading |
 | Triangle | Cancel everything |
 

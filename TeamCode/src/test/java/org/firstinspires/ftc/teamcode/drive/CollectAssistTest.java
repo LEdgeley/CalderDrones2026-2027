@@ -108,29 +108,54 @@ public class CollectAssistTest {
         // Already facing it and still, so it's lined up on the next loop
         step(0.1, null);
         assertEquals(CollectAssist.State.DRIVING, assist.getState());
-        verify(intake).run();
+        verify(intake).deploy();
         when(intake.hasPickedUp()).thenReturn(true);
         step(0.1, null);
         assertEquals(CollectAssist.State.FINISHING, assist.getState());
         assertFalse(assist.isActive());
         step(0.6, null);
         assertEquals(CollectAssist.State.IDLE, assist.getState());
-        verify(intake).stop();
+        verify(intake).stow();
     }
 
     @Test
-    public void finishingLeavesTheIntakeRunningOutIfTheDriverReversedIt() {
+    public void leavesTheIntakeDeployedIfTheDriverHadItDeployedBeforeTheCollect() {
+        when(intake.isDeployed()).thenReturn(true);
+        assist.start();
+        step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {1.0, 0.0}));
+        step(0.1, null);
+        when(intake.hasPickedUp()).thenReturn(true);
+        step(0.1, null);
+        step(0.6, null);
+        assertEquals(CollectAssist.State.IDLE, assist.getState());
+        verify(intake, never()).stow();
+    }
+
+    @Test
+    public void cancellingStowsAnIntakeTheCollectDeployed() {
+        assist.start();
+        step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {1.0, 0.0}));
+        step(0.1, null);
+        assertEquals(CollectAssist.State.DRIVING, assist.getState());
+        when(intake.isDeployed()).thenReturn(true);
+        assist.cancel();
+        assertEquals(CollectAssist.State.IDLE, assist.getState());
+        verify(intake).stow();
+    }
+
+    @Test
+    public void finishingLeavesTheIntakeRejectingIfTheDriverStartedAReject() {
         assist.start();
         step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {1.0, 0.0}));
         step(0.1, null);
         when(intake.hasPickedUp()).thenReturn(true);
         step(0.1, null);
         assertEquals(CollectAssist.State.FINISHING, assist.getState());
-        // The collect command has ended, and the driver holds intake-out (L2)
-        when(intake.isReversing()).thenReturn(true);
+        // The collect command has ended, and the driver has pressed reject (L2)
+        when(intake.isRejecting()).thenReturn(true);
         step(0.6, null);
         assertEquals(CollectAssist.State.IDLE, assist.getState());
-        verify(intake, never()).stop();
+        verify(intake, never()).stow();
     }
 
     @Test

@@ -34,7 +34,11 @@ public final class HardwareNames {
     public static final String NECTAR_GATE = "nectarGate";
 
     // Intake
-    public static final String INTAKE = "intake";
+    /** The motor that drives both intake wheels. */
+    public static final String INTAKE_MOTOR = "IntakeMotor";
+    /** The servos that swing the intake arms between stowed and deployed. */
+    public static final String INTAKE_SERVO_LEFT = "IntakeServoLeft";
+    public static final String INTAKE_SERVO_RIGHT = "IntakeServoRight";
 
     // Vision
     /** The Limelight 3A. */

@@ -43,7 +43,7 @@ import java.util.function.Supplier;
  * turn that CELL up: red's audience CELL and blue's scoring CELL start up). Then it takes the four
  * Pollen from the FLOWER in its quarter: in front first, pushing against it, backing off and
  * pushing again. It goes back and fires them, then loops: drive the collecting loop through its
- * quarter (the intake leading), back to the shooting spot and fire a volley. The intake runs from
+ * quarter (the intake leading), back to the shooting spot and fire a volley. The intake is deployed (running) from
  * the FLOWER collect, and each collecting loop, until the robot is back at its shooting spot. A volley aims at our
  * HIVE (HiveAim, as TestAuto does) and feeds both launchers together volleyFeeds times, each time
  * both flywheels are at speed, or until shootTimeoutMs: a feed with nothing of that kind stored does
@@ -125,16 +125,16 @@ public abstract class LoopingAuto extends LinearOpMode {
                 driveLinearTo(shootingSpot()),
                 waitMs(waitsForPartner() ? partnerDelayMs : 0),
                 shoot(),
-                instant(intake::run),
+                instant(intake::deploy),
                 collectFlower(),
                 driveLinearTo(shootingSpot()),
-                instant(intake::stop),
+                instant(intake::stow),
                 shoot(),
                 Groups.loop(sequential(
-                        instant(intake::run),
+                        instant(intake::deploy),
                         drive(this::collectingPath),
                         drive(this::returnPath),
-                        instant(intake::stop),
+                        instant(intake::stow),
                         shoot(),
                         instant(() -> loops++)
                 ))
@@ -242,6 +242,7 @@ public abstract class LoopingAuto extends LinearOpMode {
         telemetry.update();
 
         waitForStart();
+        intake.allowDeploy();  // the intake stays stowed through INIT
         bulkCache.clear();
         pollenLauncher.reset();
         nectarLauncher.reset();
@@ -272,7 +273,7 @@ public abstract class LoopingAuto extends LinearOpMode {
             telemetry.update();
         }
 
-        intake.stop();
+        intake.stow();
         MatchState.save(alliance(), follower.pose());
         camera.stop();
     }
