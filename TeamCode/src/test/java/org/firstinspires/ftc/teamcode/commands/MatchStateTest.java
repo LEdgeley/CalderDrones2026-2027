@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.commands;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -42,5 +43,31 @@ public class MatchStateTest {
         Pose end = new Pose(30, 40, 1.5);
         MatchState.save(Alliance.RED, end);
         assertEquals(end, MatchState.restingPoseOr(noPinpoint, fallback));
+    }
+
+    @Test
+    public void aTeleOpAfterAnAutoKeepsThePoseUpToDate() {
+        MatchState.save(Alliance.RED, new Pose(40, 26, 0));
+        assertEquals("where the auto finished", MatchState.description());
+        Pose moved = new Pose(110, 100, 1);
+        MatchState.saveFromTeleOp(Alliance.RED, moved);
+        assertEquals(moved, MatchState.recentRestingPoseOr(mock(HardwareMap.class), new Pose(72, 72, 0)));
+        assertEquals("where the last TeleOp stopped", MatchState.description());
+    }
+
+    @Test
+    public void anOldPoseIsNotUsedUnlessAskedFor() throws InterruptedException {
+        double maxAge = MatchState.maxAgeSeconds;
+        try {
+            MatchState.maxAgeSeconds = 0.01;
+            Pose old = new Pose(40, 26, 0), fallback = new Pose(72, 72, 0);
+            MatchState.save(Alliance.RED, old);
+            Thread.sleep(30);
+            assertFalse(MatchState.hasRecentPose());
+            assertEquals(fallback, MatchState.recentRestingPoseOr(mock(HardwareMap.class), fallback));
+            assertEquals(old, MatchState.restingPoseOr(mock(HardwareMap.class), fallback));
+        } finally {
+            MatchState.maxAgeSeconds = maxAge;
+        }
     }
 }

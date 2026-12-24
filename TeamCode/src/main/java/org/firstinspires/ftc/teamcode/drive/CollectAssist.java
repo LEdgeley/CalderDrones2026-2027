@@ -30,11 +30,12 @@ import java.util.function.DoubleSupplier;
  *             re-aims the line, until the ball is within steerUntilDistance; then the line is
  *             fixed, so the robot doesn't turn round as it passes over the ball's spot. Once the
  *             ball passes under the camera, the robot carries on along the line using odometry.
+ *             For a ball near a wall the line stops where the robot's front meets the wall.
  * It finishes when the intake reports a pickup or the robot passes the end of the line, then
  * runs the intake for intakeAfterSeconds more and tilts the camera back up.
  * When a collect ends, however it ends, the intake goes back to how the collect found it: stowed
  * if it was stowed, or left deployed if the driver already had it deployed (so the arms don't
- * swing in and straight back out again). If their Nectar comes
+ * swing in and straight back out again), unless setDeployedAfter() changes that. If their Nectar comes
  * into the way while turning or driving, it goes back to SEARCHING and picks again. It gives up if
  * nothing suitable is seen for searchTimeoutSeconds. The collect as a whole, counted from start()
  * across SEARCHING, TURNING and DRIVING (and every trip back to SEARCHING), also gives up after
@@ -54,6 +55,8 @@ public class CollectAssist {
     public static double driveBeyondBall = 0.10;
     /** The robot's half width (m), for checking whether their Nectar is in the way. PLACEHOLDER. */
     public static double robotHalfWidth = 0.23;
+    /** From the robot's centre to its front (m), for stopping at a wall. PLACEHOLDER: measure it with the intake out. */
+    public static double robotFrontReach = 0.23;
     /** A ball seen within this (m) of the target's last field position is taken to be the target. */
     public static double matchRadius = 0.15;
     /** Getting within this (m) of the end of the line, or past it, counts as done. */
@@ -66,8 +69,12 @@ public class CollectAssist {
     /** The intake keeps running this long after a collect, to pull the ball fully in. */
     public static double intakeAfterSeconds = 0.5;
 
-    public enum State { IDLE, SEARCHING, TURNING, DRIVING, FINISHING }
+    /** The field's side (Pedro inches). */
+    private static final double FIELD = 144.0;
+    /** cos of the angle (60 degrees) between the line and straight at a wall, beyond which the robot slides along the wall. */
+    private static final double MIN_COS_AT_WALL = 0.5;
 
+    public enum State { IDLE, SEARCHING, TURNING, DRIVING, FINISHING }
 
     private final Follower follower;
     private final LimelightCamera camera;
@@ -91,8 +98,8 @@ public class CollectAssist {
     /** While DRIVING: the line's heading and its end (Pedro inches). */
     private double lineHeading, endX, endY;
     private int ballsSeen = 0;
-    /** Whether the intake was already deployed when the collect started. */
-    private boolean intakeWasDeployed = false;
+    /** Whether to leave the intake deployed at the end: it was when the collect started, or setDeployedAfter() said so. */
+    private boolean deployedAfter = false;
 
     /** history: the robot's recent poses, recorded every loop before update(). */
     public CollectAssist(Follower follower, LimelightCamera camera, Intake intake, PoseHistory history) {
@@ -116,7 +123,7 @@ public class CollectAssist {
         }
         // A new collect started while the last one is finishing keeps the last one's answer, as the
         // intake is only deployed now because of it
-        if (state != State.FINISHING) intakeWasDeployed = intake.isDeployed();
+        if (state != State.FINISHING) deployedAfter = intake.isDeployed();
         Pose pose = follower.pose();
         holdX = pose.x();
         holdY = pose.y();
@@ -133,6 +140,11 @@ public class CollectAssist {
         finish("cancelled");
         putIntakeBack();
         setState(State.IDLE);
+    }
+
+    /** The driver has changed their mind about whether the intake stays deployed once this collect is over. */
+    public void setDeployedAfter(boolean deployed) {
+        deployedAfter = deployed;  // start() sets it again for the next collect
     }
 
     /** Whether it's driving the robot (the OpMode should leave the follower alone). */
@@ -246,12 +258,33 @@ public class CollectAssist {
         if (!result.isEmpty()) telemetryM.addData("Last Collect", result);
     }
 
-    /** Aim the line from where the robot is through the ball, ending driveBeyondBall past it. */
+    /** Aim the line from where the robot is through the ball, ending driveBeyondBall past it or at a wall. */
     private void aimLine(Pose pose) {
         lineHeading = Math.atan2(targetY - pose.y(), targetX - pose.x());
-        double beyond = Units.metresToInches(driveBeyondBall);
-        endX = targetX + beyond * Math.cos(lineHeading);
-        endY = targetY + beyond * Math.sin(lineHeading);
+        double cos = Math.cos(lineHeading), sin = Math.sin(lineHeading);
+        double toBall = Math.hypot(targetX - pose.x(), targetY - pose.y());
+        double length = Math.min(toBall + Units.metresToInches(driveBeyondBall),
+                Math.min(roomBeforeWall(pose.x(), cos, sin), roomBeforeWall(pose.y(), sin, cos)));
+        // Always far enough for the robot's front to reach the ball, in case the odometry has drifted
+        length = Math.max(length, Math.max(0, toBall - Units.metresToInches(robotFrontReach)));
+        endX = pose.x() + length * cos;
+        endY = pose.y() + length * sin;
+    }
+
+    /**
+     * How far (inches) the robot's centre can go along the line before its front meets the wall ahead
+     * on one axis, facing along the line.
+     *
+     * @param position the robot's position on that axis
+     * @param towards  the line's direction along the axis, -1 to 1
+     * @param across   the line's direction along the other axis
+     */
+    private static double roomBeforeWall(double position, double towards, double across) {
+        double cos = Math.abs(towards);
+        if (cos < MIN_COS_AT_WALL) return Double.POSITIVE_INFINITY;
+        double room = towards > 0 ? FIELD - position : position;
+        double reach = Units.metresToInches(robotFrontReach * cos + robotHalfWidth * Math.abs(across));
+        return (room - reach) / cos;
     }
 
     /** Pick the nearest ball of ours that isn't blocked. False if there isn't one. */
@@ -321,12 +354,12 @@ public class CollectAssist {
     }
 
     /**
-     * Stow the intake, unless it was deployed before the collect started, or the driver is
+     * Stow the intake, unless it's to stay deployed (see deployedAfter), or the driver is
      * rejecting a ball (the collect's Ivy command has ended by FINISHING, so they may have pressed
      * L2 by then): leave those alone.
      */
     private void putIntakeBack() {
-        if (!intakeWasDeployed && !intake.isRejecting()) intake.stow();
+        if (!deployedAfter && !intake.isRejecting()) intake.stow();
     }
 
     private void setState(State newState) {

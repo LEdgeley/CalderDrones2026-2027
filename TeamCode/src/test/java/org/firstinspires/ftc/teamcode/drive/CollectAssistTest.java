@@ -2,6 +2,9 @@ package org.firstinspires.ftc.teamcode.drive;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -11,6 +14,7 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Twist;
 
+import org.firstinspires.ftc.teamcode.helpers.Units;
 import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.FloorBall;
@@ -205,5 +209,57 @@ public class CollectAssistTest {
         assist.start();
         step(1.0, Collections.emptyList());
         assertEquals(CollectAssist.State.SEARCHING, assist.getState());
+    }
+
+    /**
+     * Collects a ball straight ahead with a pretend robot that drives steadily to wherever it's told
+     * to hold, but is stopped by the wall at x = 144, and returns how long it took.
+     */
+    private double secondsToCollectNearAWall(double ballFromWallMetres) {
+        double front = Units.metresToInches(CollectAssist.robotFrontReach);
+        double[] x = {110};
+        double[] target = {110};
+        when(follower.pose()).thenAnswer(i -> new Pose(x[0], 72, 0));
+        doAnswer(i -> target[0] = ((Pose) i.getArgument(0)).x()).when(follower).hold(any(Pose.class));
+        double ballX = 144 - Units.metresToInches(ballFromWallMetres);
+        assist.start();
+        double started = now[0];
+        step(0.02, newFrame(FloorBall.Kind.POLLEN, new double[] {Units.inchesToMetres(ballX - x[0]), 0.0}));
+        while (collecting() && now[0] - started < 10) {
+            step(0.02, null);
+            x[0] = Math.min(144 - front, x[0] + Math.min(0.6, target[0] - x[0]));
+        }
+        assertTrue("the robot's front reached the ball", x[0] + front >= ballX - 2);
+        return now[0] - started;
+    }
+
+    @Test
+    public void aBallByTheWallIsFinishedWhenTheRobotReachesTheWall() {
+        assertTrue(secondsToCollectNearAWall(0.10) < 2.0);
+    }
+
+    @Test
+    public void aBallClearOfTheWallIsStillDrivenThrough() {
+        double[] end = {0};
+        double ballX = 144 - Units.metresToInches(0.6);
+        when(follower.pose()).thenReturn(new Pose(110, 72, 0));
+        doAnswer(i -> end[0] = ((Pose) i.getArgument(0)).x()).when(follower).hold(any(Pose.class));
+        assist.start();
+        step(0.02, newFrame(FloorBall.Kind.POLLEN, new double[] {Units.inchesToMetres(ballX - 110), 0.0}));
+        step(0.02, null);
+        step(0.02, null);
+        assertEquals(ballX + Units.metresToInches(CollectAssist.driveBeyondBall), end[0], 1e-6);
+    }
+
+    @Test
+    public void drivingAlongAWallIsNotCutShort() {
+        double[] end = {0};
+        when(follower.pose()).thenReturn(new Pose(60, 8.5, 0));
+        doAnswer(i -> end[0] = ((Pose) i.getArgument(0)).x()).when(follower).hold(any(Pose.class));
+        assist.start();
+        step(0.02, newFrame(FloorBall.Kind.POLLEN, new double[] {1.0, -0.05}));
+        step(0.02, null);
+        step(0.02, null);
+        assertTrue(end[0] > 60 + Units.metresToInches(1.0));
     }
 }

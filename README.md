@@ -27,7 +27,7 @@ Packages under `teamcode/`:
 | `drive` | `TeleOpDrive` (TeleOp drive controls and heading lock) and `CollectAssist` (auto-collect) |
 | `flywheel` | `Flywheel`, velocity control for a launcher, with fault detection |
 | `gates` | `Gates`, the Pollen and Nectar feed gates, each a `Gate` |
-| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `AutoHandover` (where the robot stopped after the auto), `SystemStatus`, `Units`, `FieldPoints` (robot to field positions) |
+| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp, and on to a restarted TeleOp), `AutoHandover` (where the robot stopped after the auto), `SystemStatus`, `Units`, `FieldPoints` (robot to field positions), `Debounce` |
 | `intake` | `Intake`, the intake motor, the two arm servos (stow / deploy) and pickup detection from the motor's speed (allowing for the battery voltage) |
 | `kiwi` | `Kiwi` drivetrain and its `KiwiConfig` |
 | `launch` | `Shooter` (both launchers, the gates, the camera and the aim, shared by every OpMode that shoots), RPM tables, the flight model, shooting while moving, scoring positions and shot quality |
@@ -94,17 +94,17 @@ Tuners ask for some names at run time, with these defaults: `PollenFlywheel` (Fl
 
 ### Competition TeleOp
 
-Gamepad 1 is the driver and gamepad 2 the gunner.
+Gamepad 1 is the driver and gamepad 2 the gunner. The gunner's R1 takes over from a queued launch, and their R2 and L2 do nothing while it's held.
 
 | Driver (gamepad 1) | Action |
 | --- | --- |
 | Left stick | Drive |
-| Right stick | Turn (cancels the gunner's aim) |
+| Right stick | Turn (more than a light touch cancels the gunner's aim: `TeleOpDrive.aimCancelTurn`) |
 | L1 / R1 held | Crawl / sprint (otherwise walk) |
-| Circle | Toggle field-centric and robot-centric |
-| Cross | Auto-collect the nearest Pollen or Nectar of ours. Press again, or move a stick, to cancel. Also lowers the camera |
-| R2 | Intake deploy (arms out, wheels pulling in) or stow (arms in, motor off) |
-| L2 | Reject a ball: run the wheels outwards for `Intake.rejectSeconds`, then stow |
+| Circle | Toggle field-centric and robot-centric. Field-centric forward is away from our alliance's wall |
+| Cross | Auto-collect the nearest Pollen or Nectar of ours. To cancel, press again, or let go of the sticks and then move one. Also lowers the camera |
+| R2 | Intake deploy (arms out, wheels pulling in) or stow (arms in, motor off). During an auto-collect it sets which of these happens when the collect is over |
+| L2 | Reject a ball: run the wheels outwards for `Intake.rejectSeconds`, then stow. Ends an auto-collect |
 | Options held (0.5 s) | Re-zero the field heading |
 | Triangle | Cancel everything |
 
@@ -119,7 +119,8 @@ Gamepad 1 is the driver and gamepad 2 the gunner.
 INIT:
 
 - D-pad left / right on either gamepad picks red or blue. If an auto has run since the app started, its alliance is used.
-- The start pose is where the robot stopped after the last auto. The auto saves its pose as it ends (`MatchState`), and INIT waits up to 1.5 s for the robot to stop, then reads the Pinpoint, which tracks the coasting between OpModes (`AutoHandover`). If the Pinpoint's pose is more than 36 in from the saved one, the saved one is used. If no auto has run, the default pose is used. Triangle on either gamepad switches between the auto's pose and the default; telemetry shows how old it is. With no press the auto's pose is used, however old.
+- The start pose is where the robot stopped after the last auto. The auto saves its pose as it ends (`MatchState`), and INIT waits up to 1.5 s for the robot to stop, then reads the Pinpoint, which tracks the coasting between OpModes (`AutoHandover`). If the Pinpoint's pose is more than 36 in from the saved one, the saved one is used. If no auto has run, the default pose is used. Triangle on either gamepad switches between the auto's pose and the default; telemetry shows how old it is. With no press the auto's pose is used, unless it's older than `MatchState.maxAgeSeconds` (180 s).
+- After an auto, TeleOp keeps the saved pose up to date, so if it's restarted during the match it starts from where the robot is. With no auto before it, each run starts from the default pose.
 - The flywheels idle at `idleRPM` unless a launch, Fire All or aim is active.
 
 ### More Than Driving Test
@@ -129,7 +130,7 @@ One gamepad. Drive controls are the same as `TeleOpDrive`'s (heading lock, circl
 | Button | Action |
 | --- | --- |
 | Square | Auto-aim at our HIVE until the right stick is turned |
-| Cross | Collect the nearest Pollen or Nectar of ours. Press again, or move a stick, to cancel |
+| Cross | Collect the nearest Pollen or Nectar of ours. To cancel, press again, or let go of the sticks and then move one |
 | Right trigger | Feed a Pollen (only when its flywheel is at speed) |
 | Left trigger | Feed a Nectar (only when its flywheel is at speed) |
 

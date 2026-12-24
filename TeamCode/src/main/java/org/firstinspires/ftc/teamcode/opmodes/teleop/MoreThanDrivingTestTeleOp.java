@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.drive.CollectAssist;
+import org.firstinspires.ftc.teamcode.drive.StickCancel;
 import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
@@ -28,8 +29,8 @@ import org.firstinspires.ftc.teamcode.vision.HiveTarget;
  * robot/field-centric, bumpers for slow and sprint), and:
  *
  * Square          Auto-aim at our HIVE until the right stick is turned
- * Cross           Collect the nearest Pollen or Nectar of ours (CollectAssist); press again, or move
- *                 a stick, to cancel
+ * Cross           Collect the nearest Pollen or Nectar of ours (CollectAssist); press again, or let go
+ *                 of the sticks and move one, to cancel
  * Triangle        Intake deploy / stow by hand, without the collect (cancels a collect that's running)
  * Right trigger   Feed a Pollen (only when its flywheel is at speed)
  * Left trigger    Feed a Nectar (only when its flywheel is at speed)
@@ -45,7 +46,7 @@ import org.firstinspires.ftc.teamcode.vision.HiveTarget;
 public class MoreThanDrivingTestTeleOp extends OpMode {
 
     public static Pose startingPose = new Pose(72, 10.44, Math.toRadians(90));
-    /** Which HIVE to aim at. */
+    /** Which HIVE to aim at, and which way field-centric forward is. */
     public static Alliance alliance = Alliance.RED;
     /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
     public static boolean drawOnField = true;
@@ -60,7 +61,10 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
 
     private Intake intake;
     private CollectAssist collect;  // null when the drive is disabled
+    private final StickCancel stickCancel = new StickCancel();
     private boolean wasCollecting = false;
+    /** An auto ran just before this, so its pose is kept up to date in case of a restart. */
+    private boolean followsAuto = false;
 
     private Leds leds;
     private final ScoringPosition scoringPosition = new ScoringPosition();
@@ -69,8 +73,10 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
     public void init() {
         bulkCache = new BulkCache(hardwareMap);
         leds = new Leds(hardwareMap);  // shows yellow: ready to drive
-        // Where the last auto finished, if one has run since the app started; otherwise startingPose
-        follower = TeleOpDrive.createFollower(hardwareMap, MatchState.restingPoseOr(hardwareMap, startingPose), status);
+        // Where the last auto finished, if one has just run; otherwise startingPose
+        followsAuto = MatchState.hasRecentPose();
+        String start = followsAuto ? MatchState.description() : "the default pose (no auto has just run)";
+        follower = TeleOpDrive.createFollower(hardwareMap, MatchState.recentRestingPoseOr(hardwareMap, startingPose), status);
         drive = follower != null ? new TeleOpDrive(follower) : null;
 
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
@@ -84,7 +90,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         status.check("LEDs", leds.missingDevices());
 
         telemetry.addData("Status", "Initialized. Circle toggles robot/field-centric.");
-        telemetry.addData("Start", MatchState.pose() != null ? "where the auto finished" : "the default pose (no auto has run)");
+        telemetry.addData("Start", start);
         status.addTelemetry(telemetry);
         telemetry.update();
     }
@@ -94,6 +100,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         bulkCache.clear();
         if (drive != null) {
             follower.update();  // where the robot is now: it may have moved since INIT
+            drive.setAlliance(alliance);
             drive.start();
         }
         shooter.start();
@@ -114,6 +121,8 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         if (pose != null) {
             shotQuality = scoringPosition.update(alliance, pose.x(), pose.y());
             leds.setState(shotQuality.ledState);
+            // Keeping the auto's alliance: this OpMode's is only set in Panels
+            if (followsAuto) MatchState.saveFromTeleOp(MatchState.alliance(), pose);
         }
         leds.showLauncherFault(shooter.hasFault());
         leds.update();
@@ -133,8 +142,9 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
                     collect.cancel();
                 } else {
                     collect.start();
+                    stickCancel.reset();
                 }
-            } else if (collect.isActive() && sticksMoved()) {
+            } else if (collect.isActive() && stickCancel.isCancelling(gamepad1)) {
                 collect.cancel();
             }
             collect.update(shooter.camera.findBalls(), alliance);
@@ -175,11 +185,6 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
     public void stop() {
         intake.stow();
         shooter.camera.stop();
-    }
-
-    private boolean sticksMoved() {
-        return Math.abs(gamepad1.left_stick_x) > 0.2 || Math.abs(gamepad1.left_stick_y) > 0.2
-                || Math.abs(gamepad1.right_stick_x) > 0.2;
     }
 
     private void showTelemetry(ShotQuality shotQuality) {

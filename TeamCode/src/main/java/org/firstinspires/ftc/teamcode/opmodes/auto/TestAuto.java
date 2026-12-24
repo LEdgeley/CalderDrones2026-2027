@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes.auto;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
+import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.repeat;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
@@ -25,9 +26,9 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 
 /**
- * Drives path 1, then aims at our HIVE (HiveAim, as the TeleOp's auto-aim does) while holding the
- * end of the path, and fires pollenShots Pollen. Each shot waits until the Pollen flywheel is at
- * speed and the heading has settled on the aim.
+ * Drives path 1 (for driveTimeoutMs at most, in case something is in the way), then aims at our HIVE
+ * (HiveAim, as the TeleOp's auto-aim does) while holding the end of the path, and fires pollenShots
+ * Pollen. Each shot waits until the Pollen flywheel is at speed and the heading has settled on the aim.
  *
  * The Pollen flywheel runs from the start: at the RPM for odometry's distance to the CELL until
  * the camera sees our tags, then for the camera's.
@@ -39,6 +40,8 @@ public class TestAuto extends LinearOpMode {
     /** Which HIVE to aim at. */
     public static Alliance alliance = Alliance.RED;
     public static int pollenShots = 4;
+    /** Path 1 is about 50 inches. If the robot hasn't finished it by now it's blocked, so it shoots from where it is. */
+    public static double driveTimeoutMs = 5000;
     /** After each feed, wait this long before the next shot can fire, so the ball clears and the gate closes. */
     public static double shotIntervalMs = 500;
     /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
@@ -60,7 +63,7 @@ public class TestAuto extends LinearOpMode {
     // Autonomous routine
     public Command autoRoutine() {
         return sequential(
-                lazy(() -> follow(follower, path1())),
+                race(lazy(() -> follow(follower, path1())), waitMs(driveTimeoutMs)),
                 instant(this::startAiming),
                 repeat(sequential(
                         waitUntil(this::readyToFire),
