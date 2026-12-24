@@ -90,7 +90,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         bulkCache = new BulkCache(hardwareMap);
         leds = new Leds(hardwareMap);  // shows yellow: ready to drive
         // Where the last auto finished, if one has run since the app started; otherwise startingPose
-        follower = TeleOpDrive.createFollower(hardwareMap, MatchState.poseOr(startingPose), status);
+        follower = TeleOpDrive.createFollower(hardwareMap, MatchState.restingPoseOr(hardwareMap, startingPose), status);
         drive = follower != null ? new TeleOpDrive(follower) : null;
 
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
@@ -123,7 +123,10 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
     @Override
     public void start() {
         bulkCache.clear();
-        if (drive != null) drive.start();
+        if (drive != null) {
+            follower.update();  // where the robot is now: it may have moved since INIT
+            drive.start();
+        }
         nectarLauncher.reset();
         pollenLauncher.reset();
         intake.allowDeploy();  // the intake stays stowed through INIT

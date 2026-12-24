@@ -140,7 +140,9 @@ public class CompetitionTeleOp extends OpMode {
     private final ElapsedTime faultFlashTimer = new ElapsedTime();
     private boolean optionsWasDown = false, reZeroed = false;
     private String lastFeedback = "";
-    /** The driver's INIT choice: start from the auto's saved pose (true) or the default (false). */
+    /** Where the robot stopped after the auto, or null if none has run. */
+    private Pose autoPose;
+    /** The driver's INIT choice: start from where the auto finished (true) or the default (false). */
     private boolean useSavedPose = true;
     /** A launch or aim was scheduled this loop, before the flywheels' targets are set. */
     private boolean shotRequested = false;
@@ -151,8 +153,9 @@ public class CompetitionTeleOp extends OpMode {
         bulkCache = new BulkCache(hardwareMap);
         leds = new Leds(hardwareMap);
         if (MatchState.alliance() != null) alliance = MatchState.alliance();
-        // start() sets the pose again from the driver's final choice
-        follower = TeleOpDrive.createFollower(hardwareMap, chosenStartPose(), status);
+        // Before the follower is made, which recalibrates the Pinpoint: the robot has to have stopped
+        autoPose = MatchState.restingPoseOr(hardwareMap, null);
+        follower = TeleOpDrive.createFollower(hardwareMap, autoPose != null ? autoPose : startingPose, status);
         drive = follower != null ? new TeleOpDrive(follower) : null;
         mixer = drive != null ? new DriveMixer(drive) : null;
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
@@ -221,10 +224,10 @@ public class CompetitionTeleOp extends OpMode {
         // A single | (not ||) so both gamepads are always checked: each ...WasPressed() call also
         // clears that button's "pressed" flag, and || would skip gamepad2's check when gamepad1's is true.
         if (gamepad1.triangleWasPressed() | gamepad2.triangleWasPressed()) useSavedPose = !useSavedPose;
-        if (MatchState.pose() != null) {
+        if (autoPose != null) {
             telemetry.addData("Start", useSavedPose ? "where the auto finished" : "the default pose");
             telemetry.addData("Saved pose", String.format("%s, saved %.0f s ago (triangle switches)",
-                    MatchState.pose(), MatchState.ageSeconds()));
+                    autoPose, MatchState.ageSeconds()));
         } else {
             telemetry.addData("Start", "the default pose (no auto has run)");
         }
@@ -232,14 +235,17 @@ public class CompetitionTeleOp extends OpMode {
         telemetry.update();
     }
 
-    /** The saved auto pose unless there isn't one or the driver chose the default. */
-    private Pose chosenStartPose() {
-        return MatchState.pose() != null && useSavedPose ? MatchState.pose() : startingPose;
-    }
-
     @Override
     public void start() {
-        if (follower != null) follower.setPose(chosenStartPose());
+        if (follower != null) {
+            if (autoPose != null && useSavedPose) {
+                // The Pinpoint has been tracking from the auto's finishing pose since INIT, so setting
+                // that again would lose any movement since (a push, or the last of the auto's turn)
+                follower.update();
+            } else {
+                follower.setPose(startingPose);
+            }
+        }
         bulkCache.clear();
         nectarLauncher.reset();
         pollenLauncher.reset();
