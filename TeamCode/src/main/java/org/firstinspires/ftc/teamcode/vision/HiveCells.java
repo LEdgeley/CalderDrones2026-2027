@@ -17,12 +17,22 @@ public class HiveCells {
     public static final double AUDIENCE_CELL_Y = 72 - 17.8;
     public static final double SCORING_CELL_Y = 72 + 17.8;
 
-    /** {x, y} of our alliance's CELL nearest to the given field position. */
-    public static double[] nearestCell(Alliance alliance, double x, double y) {
-        double hiveX = alliance == Alliance.RED ? RED_HIVE_X : BLUE_HIVE_X;
+    /** Which of our alliance's CELLs is nearest to the given field position. */
+    public static HiveTarget.Cell nearest(Alliance alliance, double x, double y) {
+        double hiveX = hiveX(alliance);
         double audience = Math.hypot(hiveX - x, AUDIENCE_CELL_Y - y);
         double scoring = Math.hypot(hiveX - x, SCORING_CELL_Y - y);
-        return new double[] {hiveX, audience <= scoring ? AUDIENCE_CELL_Y : SCORING_CELL_Y};
+        return audience <= scoring ? HiveTarget.Cell.AUDIENCE : HiveTarget.Cell.SCORING;
+    }
+
+    /** {x, y} of our alliance's CELL nearest to the given field position. */
+    public static double[] nearestCell(Alliance alliance, double x, double y) {
+        boolean audience = nearest(alliance, x, y) == HiveTarget.Cell.AUDIENCE;
+        return new double[] {hiveX(alliance), audience ? AUDIENCE_CELL_Y : SCORING_CELL_Y};
+    }
+
+    private static double hiveX(Alliance alliance) {
+        return alliance == Alliance.RED ? RED_HIVE_X : BLUE_HIVE_X;
     }
 
     /** Field heading (radians, CCW from +X) from the given position to our alliance's nearest CELL. */

@@ -81,6 +81,12 @@ public class LimelightConstants {
     public static double minTagHeight = 1.08;
 
     /**
+     * How far out the HIVE's tilt is likely to be from one tag's own 3D pose (degrees). Only used if the
+     * Limelight doesn't send the tags' corners.
+     */
+    public static double singleTagSdDegrees = 3.0;
+
+    /**
      * Offset from each tag's centre to the centre of its CELL's open face, indexed by the tag's
      * position in its CELL (tag ID minus the CELL's first tag ID). Each row is
      * {right, out, up}: right as seen when facing the tag, out = away from the HIVE towards the field

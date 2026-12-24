@@ -10,7 +10,9 @@ import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveAim;
+import org.firstinspires.ftc.teamcode.vision.HiveCells;
 import org.firstinspires.ftc.teamcode.vision.HiveTarget;
+import org.firstinspires.ftc.teamcode.vision.HiveTracker;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 import org.firstinspires.ftc.teamcode.vision.PoseHistory;
 
@@ -31,6 +33,8 @@ public class Shooter {
     /** The robot's recent poses, for pairing a camera image with where the robot was. CollectAssist uses them too. */
     public final PoseHistory poses = new PoseHistory();
     public final HiveAim aim = new HiveAim(poses);
+    /** Which of our HIVE's CELLs is up. */
+    public final HiveTracker hive = new HiveTracker();
     private final Gates gates;
 
     // This loop's
@@ -79,10 +83,12 @@ public class Shooter {
      * @param pose the robot's pose now, or null with no odometry
      */
     public void update(Alliance alliance, Pose pose) {
+        if (alliance != this.alliance) hive.reset();
         this.alliance = alliance;
         this.pose = pose;
         camera.setAlliance(alliance);
         target = camera.findTarget();
+        hive.update(camera.findHiveTilt());
         gates.update();
         if (pose != null) {
             poses.record(pose);
@@ -110,6 +116,15 @@ public class Shooter {
     /** The camera's target this loop, or null if no tags are in view. */
     public HiveTarget target() {
         return target;
+    }
+
+    /**
+     * Whether the CELL a shot would go at is up: the one the camera has found, or our nearest one. With
+     * neither the camera nor odometry there's no telling which that is, so it's UNSURE.
+     */
+    public HiveTracker.Status cellStatus() {
+        if (target != null) return hive.status(target.cell);
+        return pose != null ? hive.status(HiveCells.nearest(alliance, pose.x(), pose.y())) : HiveTracker.Status.UNSURE;
     }
 
     /** The field heading that points the robot at the target, standing still. */

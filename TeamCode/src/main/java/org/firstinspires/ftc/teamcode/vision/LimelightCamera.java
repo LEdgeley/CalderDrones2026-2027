@@ -13,6 +13,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.teamcode.helpers.Devices;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.firstinspires.ftc.teamcode.vision.LimelightConstants.*;
@@ -36,6 +37,9 @@ import static org.firstinspires.ftc.teamcode.vision.LimelightConstants.*;
  *    from tagFacingDownDegrees.
  * 3. tagToTargetOffset then moves from the tag to the centre of the CELL's open face.
  *
+ * Which way the HIVE is tilted (findHiveTilt()) comes from the same tags, but separately: HiveTiltSolver
+ * fits all their corners at once. HiveTracker turns that into which CELL is up.
+ *
  * Finding balls: the floor pipeline (TeamCode/limelight/floor_balls.py) reports each ball's kind
  * and its centre and radius in pixels. The ray through the centre is followed down to the height of
  * a ball's centre above the floor, which gives the ball's position on the floor in the robot frame.
@@ -57,6 +61,9 @@ public class LimelightCamera {
     private double frameTimestamp;
     private int framePipeline;
     private long frameCaptureNanos;
+    /** The last image findHiveTilt() worked on, and what it found. */
+    private long tiltFrame = -1;
+    private HiveReading tiltReading;
 
     public LimelightCamera(HardwareMap hardwareMap, Alliance alliance) {
         this.alliance = alliance;
@@ -154,6 +161,61 @@ public class LimelightCamera {
 
         return new HiveTarget(cell, sumX / sumWeight, sumY / sumWeight, sumZ / sumWeight,
                 count, largest.getFiducialId(), result.getStaleness(), frame, frameCaptureNanos);
+    }
+
+    /**
+     * Which way our HIVE is tilted, from all of its tags in view (both CELLs'), or null if there are
+     * none or the latest result is no use (as findTarget()). It's only worked out once for each image.
+     *
+     * It uses the tags' corners. If the Limelight doesn't send them, it falls back on each tag's own 3D
+     * pose, which is less certain.
+     */
+    public HiveReading findHiveTilt() {
+        LLResult result = latestResult(Mode.TAGS, aprilTagPipeline);
+        if (result == null || !result.isValid()) return null;
+        if (frame == tiltFrame) return tiltReading;
+        tiltFrame = frame;
+        tiltReading = null;
+
+        HiveTiltSolver solver = new HiveTiltSolver(cameraUp, shootingPitch, cameraRoll,
+                imageWidth, imageHeight, horizontalFovDegrees, verticalFovDegrees);
+        List<HiveTiltSolver.SeenTag> tags = new ArrayList<>();
+        List<Double> singleTilts = new ArrayList<>();
+        for (LLResultTypes.FiducialResult tag : result.getFiducialResults()) {
+            HiveTarget.Cell cell = cellOf(tag.getFiducialId());
+            if (cell == null) continue;
+            double[][] corners = corners(tag);
+            if (corners != null) {
+                tags.add(new HiveTiltSolver.SeenTag(cell, tag.getFiducialId() - firstTag(cell), corners));
+            }
+            Position cameraInTag = metres(tag.getCameraPoseTargetSpace());
+            if (cameraInTag != null && cameraInTag.z > 0) {
+                double tilt = solver.tiltFromTag(cell, cameraInTag.y, cameraInTag.z);
+                if (!Double.isNaN(tilt)) singleTilts.add(tilt);
+            }
+        }
+        if (!tags.isEmpty()) {
+            HiveTiltSolver.Result tilt = solver.solve(tags);
+            if (tilt != null) tiltReading = new HiveReading(tilt.tiltDegrees, tilt.sdDegrees, frame, frameCaptureNanos);
+        } else if (!singleTilts.isEmpty()) {
+            Collections.sort(singleTilts);
+            tiltReading = new HiveReading(singleTilts.get(singleTilts.size() / 2),
+                    singleTagSdDegrees / Math.sqrt(singleTilts.size()), frame, frameCaptureNanos);
+        }
+        return tiltReading;
+    }
+
+    /** The tag's four corners in pixels, or null if the Limelight didn't send them. */
+    private static double[][] corners(LLResultTypes.FiducialResult tag) {
+        List<List<Double>> points = tag.getTargetCorners();
+        if (points == null || points.size() != 4) return null;
+        double[][] corners = new double[4][];
+        for (int i = 0; i < 4; i++) {
+            List<Double> point = points.get(i);
+            if (point.size() < 2) return null;
+            corners[i] = new double[] {point.get(0), point.get(1)};
+        }
+        return corners;
     }
 
     /**
