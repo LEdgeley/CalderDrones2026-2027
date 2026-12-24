@@ -1,7 +1,9 @@
 package org.firstinspires.ftc.teamcode.vision;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.pedropathing.math.Pose;
@@ -139,6 +141,36 @@ public class HiveAimTest {
         // Driving away again, the aim recovers and points at the same point
         double back = aim.update(Alliance.RED, null, new Pose(px - 20, 60, 0), 60 * MS);
         assertEquals(far, back, 1e-12);
+    }
+
+    @Test
+    public void thereIsNoShotPointBeforeTagsAreSeen() {
+        aim.update(Alliance.RED, null, new Pose(30, 20, 0), 0);
+        assertNull(aim.shotPoint(true));
+        assertNull(aim.shotPoint(false));
+    }
+
+    @Test
+    public void theShotPointAllowsForMovementSinceTheImage() {
+        aim.update(Alliance.RED, null, new Pose(40, 72, 0), 0);
+        // The image is from x = 40 with the target 1 m ahead; the robot has since moved 10 in towards it
+        aim.update(Alliance.RED, target(1.0, 0, 1, 0), new Pose(50, 72, 0), 100 * MS);
+        assertArrayEquals(new double[] {40 + 1.0 / IN, 72}, aim.shotPoint(false), 1e-9);
+    }
+
+    @Test
+    public void whenTheTagsDropOutTheShotPointIsOnlyKeptWhileAiming() {
+        aim.update(Alliance.RED, target(1.0, 0, 1, 0), new Pose(48, 72, 0), 0);
+        aim.update(Alliance.RED, null, new Pose(48, 60, 0), 20 * MS);
+        assertArrayEquals(new double[] {48 + 1.0 / IN, 72}, aim.shotPoint(true), 1e-9);
+        assertNull(aim.shotPoint(false));
+    }
+
+    @Test
+    public void resetForgetsTheShotPoint() {
+        aim.update(Alliance.RED, target(1.0, 0, 1, 0), new Pose(48, 72, 0), 0);
+        aim.reset();
+        assertNull(aim.shotPoint(true));
     }
 
     @Test

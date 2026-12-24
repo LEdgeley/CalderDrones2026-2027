@@ -256,13 +256,15 @@ public abstract class LoopingAuto extends LinearOpMode {
             bulkCache.clear();
 
             hiveTarget = camera.findTarget();
-            pollenLauncher.runToRPM(pollenRpmTable.rpmFor(hiveTarget, alliance(), follower.pose()));
-            nectarLauncher.runToRPM(nectarRpmTable.rpmFor(hiveTarget, alliance(), follower.pose()));
             gates.update();
 
             follower.update();
-            Scheduler.execute();
             updateAim();
+            // After the aim is updated, as the flywheels' speeds and the heading go by the same point
+            double[] shotPoint = hiveAim.shotPoint(aiming);
+            pollenLauncher.runToRPM(pollenRpmTable.rpmFor(shotPoint, hiveTarget, alliance(), follower.pose()));
+            nectarLauncher.runToRPM(nectarRpmTable.rpmFor(shotPoint, hiveTarget, alliance(), follower.pose()));
+            Scheduler.execute();
             if (drawOnField) FieldDrawing.draw(follower);
 
             telemetry.addData("x", follower.pose().x());
