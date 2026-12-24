@@ -21,21 +21,32 @@ public class RpmTable {
 
     private final LaunchModel.Launcher launcher;
     private final double[] rpm;
+    private final double[] carrySeconds;
 
     public RpmTable(LaunchModel.Launcher launcher) {
         this.launcher = launcher;
         int n = (int) Math.round((MAX_DISTANCE - MIN_DISTANCE) / STEP) + 1;
         rpm = new double[n];
+        carrySeconds = new double[n];
         for (int i = 0; i < n; i++) {
-            rpm[i] = LaunchModel.solveRPM(launcher, MIN_DISTANCE + i * STEP, LaunchModel.FACE_HEIGHT);
+            double distance = MIN_DISTANCE + i * STEP;
+            rpm[i] = LaunchModel.solveRPM(launcher, distance, LaunchModel.FACE_HEIGHT);
+            carrySeconds[i] = Double.isNaN(rpm[i]) ? Double.NaN
+                    : LaunchModel.carrySeconds(launcher, rpm[i], distance, LaunchModel.FACE_HEIGHT, 0.0);
         }
         // Distances with no scoring RPM (e.g. too close) take the nearest distance the model solved
-        double[] solved = rpm.clone();
+        fillGaps(rpm);
+        fillGaps(carrySeconds);
+    }
+
+    private static void fillGaps(double[] values) {
+        int n = values.length;
+        double[] solved = values.clone();
         for (int i = 0; i < n; i++) {
             if (!Double.isNaN(solved[i])) continue;
             for (int d = 1; d < n; d++) {
-                if (i - d >= 0 && !Double.isNaN(solved[i - d])) { rpm[i] = solved[i - d]; break; }
-                if (i + d < n && !Double.isNaN(solved[i + d])) { rpm[i] = solved[i + d]; break; }
+                if (i - d >= 0 && !Double.isNaN(solved[i - d])) { values[i] = solved[i - d]; break; }
+                if (i + d < n && !Double.isNaN(solved[i + d])) { values[i] = solved[i + d]; break; }
             }
         }
     }
@@ -69,7 +80,7 @@ public class RpmTable {
     }
 
     /** {x, y} of this launcher's axle on the field, in inches. */
-    private double[] axleOnField(Pose pose) {
+    double[] axleOnField(Pose pose) {
         double cos = Math.cos(pose.heading()), sin = Math.sin(pose.heading());
         return new double[] {
                 pose.x() + Units.metresToInches(launcher.axleForward * cos - launcher.axleLeft * sin),
@@ -88,12 +99,26 @@ public class RpmTable {
 
     /** RPM for an axle-to-target distance, interpolated, held at the table's ends. NaN if nothing scores anywhere. */
     public double rpmAt(double distance) {
+        return valueAt(rpm, distance);
+    }
+
+    /** How far the robot's velocity carries the ball in a shot from this distance (LaunchModel.carrySeconds()), as rpmAt(). */
+    public double carrySecondsAt(double distance) {
+        return valueAt(carrySeconds, distance);
+    }
+
+    /** Whether a shot scores with the launcher moving towards the target at approachSpeed (m/s). Flies it, so not for a tight loop. */
+    boolean scores(double rpm, double distance, double approachSpeed) {
+        return !Double.isNaN(LaunchModel.carrySeconds(launcher, rpm, distance, LaunchModel.FACE_HEIGHT, approachSpeed));
+    }
+
+    private static double valueAt(double[] values, double distance) {
         double x = (distance - MIN_DISTANCE) / STEP;
-        if (x <= 0) return rpm[0];
-        if (x >= rpm.length - 1) return rpm[rpm.length - 1];
+        if (x <= 0) return values[0];
+        if (x >= values.length - 1) return values[values.length - 1];
         int i = (int) Math.floor(x);
         double f = x - i;
-        return rpm[i] * (1 - f) + rpm[i + 1] * f;
+        return values[i] * (1 - f) + values[i + 1] * f;
     }
 
     public double distanceAt(int i) {

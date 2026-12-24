@@ -9,13 +9,13 @@ import com.pedropathing.ivy.behaviors.InterruptedBehavior;
 import com.pedropathing.utils.Angle;
 
 import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
+import org.firstinspires.ftc.teamcode.launch.MovingShot;
 import org.firstinspires.ftc.teamcode.vision.HiveAim;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.DoubleSupplier;
 
 /**
  * The driving commands for TeleOp. Call drive.readDriver() each loop before Scheduler.execute().
@@ -53,13 +53,13 @@ public final class DriveCommands {
                 .setInterruptedBehavior(InterruptedBehavior.SUSPEND);
     }
 
-    /** Auto-aim: holds the aim heading (from HiveAim, updated every loop by the OpMode) until cancelled. */
+    /** Auto-aim: holds the aim heading (from HiveAim and MovingShot, updated every loop by the OpMode) until cancelled. */
     public static class Aim implements Command {
         private final TeleOpDrive drive;
         private final DriveMixer mixer;
         private final Follower follower;
         private final HiveAim hiveAim;
-        private final DoubleSupplier aimHeading;
+        private final MovingShot shot;
         private final BooleanSupplier odometryAllowed;
         private final LimelightCamera camera;
         private final Consumer<EndCondition> onEnd;
@@ -70,19 +70,23 @@ public final class DriveCommands {
          * true once it has had its chance to see the tags (ShotReadiness.hasGivenUpOnTags()). Without
          * it, launches would wait for a lock that never comes when the camera has failed.
          */
-        public Aim(TeleOpDrive drive, DriveMixer mixer, Follower follower, HiveAim hiveAim, DoubleSupplier aimHeading,
+        public Aim(TeleOpDrive drive, DriveMixer mixer, Follower follower, HiveAim hiveAim, MovingShot shot,
                    BooleanSupplier odometryAllowed, LimelightCamera camera, Consumer<EndCondition> onEnd) {
             this.drive = drive;
             this.mixer = mixer;
             this.follower = follower;
             this.hiveAim = hiveAim;
-            this.aimHeading = aimHeading;
+            this.shot = shot;
             this.odometryAllowed = odometryAllowed;
             this.camera = camera;
             this.onEnd = onEnd;
         }
 
-        /** Within HiveAim's lock tolerance and settled, on the camera's heading (or odometry's if that's allowed). */
+        /**
+         * Within HiveAim's lock tolerance and settled, on the camera's heading (or odometry's if that's
+         * allowed), and driving no faster than a shot can allow for. Settled means turning with the
+         * aim's heading, which itself turns as the robot drives past the HIVE.
+         */
         public boolean isLocked() {
             return isScheduled() && locked;
         }
@@ -126,11 +130,10 @@ public final class DriveCommands {
         @Override
         public void execute() {
             camera.setMode(LimelightCamera.Mode.TAGS);
-            double target = aimHeading.getAsDouble();
-            mixer.setTurn(drive.aimTurn(target));
-            double error = Angle.normalizeSigned(target - follower.pose().heading());
+            mixer.setTurn(drive.aimTurn(shot.heading(), shot.turnRate()));
+            double error = Angle.normalizeSigned(shot.heading() - follower.pose().heading());
             locked = (hiveAim.isFromVision() || odometryAllowed.getAsBoolean())
-                    && HiveAim.isLocked(error, follower.twist().omega);
+                    && HiveAim.isLocked(error, follower.twist().omega - shot.turnRate()) && shot.isReady();
         }
 
         @Override

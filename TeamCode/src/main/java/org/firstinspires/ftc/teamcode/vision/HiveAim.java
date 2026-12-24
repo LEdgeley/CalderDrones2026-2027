@@ -92,6 +92,11 @@ public class HiveAim {
         return fromVision && (aiming || inView) ? new double[] {targetX, targetY} : null;
     }
 
+    /** The field point {x, y} (inches) the aim is on: the camera's, or our nearest CELL before it has seen tags. */
+    public double[] aimPoint(Alliance alliance, Pose pose) {
+        return fromVision ? new double[] {targetX, targetY} : HiveCells.nearestCell(alliance, pose.x(), pose.y());
+    }
+
     /** Whether a heading error (radians) and turn rate (rad/s) count as locked on. */
     public static boolean isLocked(double headingError, double turnRate) {
         return Math.abs(headingError) < Math.toRadians(lockToleranceDegrees) && Math.abs(turnRate) < lockSettleRate;

@@ -57,6 +57,12 @@ public class TeleOpDrive {
     // Most turn power used to brake a rotation (from Pedro fix 9af0aae; 0.3 is the library value)
     public static double maxBrakingTurn = 0.3;
 
+    /**
+     * How far (s) auto-aim leads a heading that's changing as the robot drives. Raise it if the robot
+     * trails behind the aim while driving past the HIVE, and lower it if it runs ahead.
+     */
+    public static double aimLeadSeconds = 0.1;
+
     // Driver input tuning
     public static double turnDeadband = 0.05;
     public static double turnScale = 1.0;
@@ -232,6 +238,14 @@ public class TeleOpDrive {
         }
         targetHeading = aimHeading;
         return lockTurn();
+    }
+
+    /**
+     * As aimTurn(), for a heading that's changing at turnRate (rad/s) as the robot drives. The heading
+     * lock trails behind a moving target, so it's given where the target will be in aimLeadSeconds.
+     */
+    public double aimTurn(double aimHeading, double turnRate) {
+        return aimTurn(aimHeading + turnRate * aimLeadSeconds);
     }
 
     /** Brake and then hold wherever the robot settles, e.g. when the heading lock takes over again after an assist. */

@@ -30,6 +30,7 @@ import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.launch.LaunchModel;
+import org.firstinspires.ftc.teamcode.launch.MovingShot;
 import org.firstinspires.ftc.teamcode.launch.RpmTable;
 import org.firstinspires.ftc.teamcode.launch.ScoringPosition;
 import org.firstinspires.ftc.teamcode.launch.ShotQuality;
@@ -57,7 +58,8 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * Launches (R2 / L2 / R1) also wait for the aim to lock while auto-aim is on; with it off the
  * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect. If the
  * camera sees no tags for ShotReadiness.tagWaitSeconds (or has failed), the aim and the flywheels
- * go by odometry instead.
+ * go by odometry instead. Auto-aim allows for the robot's movement (MovingShot), so the driver can
+ * keep driving: it holds launches back only while the robot is too fast or changing speed.
  * During INIT, d-pad left / right on either pad picks red / blue (the last auto's alliance if one ran).
  * Triangle on either pad switches between the last auto's finishing pose and the default starting
  * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used,
@@ -120,7 +122,7 @@ public class CompetitionTeleOp extends OpMode {
     private LimelightCamera camera;
     private HiveTarget hiveTarget;
     private final HiveAim hiveAim = new HiveAim();
-    private double aimHeading;
+    private MovingShot movingShot;
     /** The field point the flywheels' speed is for, or null when it's odometry's nearest CELL. */
     private double[] shotPoint;
     private final ShotReadiness readiness = new ShotReadiness();
@@ -181,6 +183,7 @@ public class CompetitionTeleOp extends OpMode {
 
         pollenRpmTable = new RpmTable(LaunchModel.Launcher.POLLEN);
         nectarRpmTable = new RpmTable(LaunchModel.Launcher.NECTAR);
+        movingShot = new MovingShot(pollenRpmTable, nectarRpmTable);
 
         buildCommands();
 
@@ -210,7 +213,7 @@ public class CompetitionTeleOp extends OpMode {
         if (drive != null) {
             manualTranslation = DriveCommands.manualTranslation(drive, mixer);
             headingLock = DriveCommands.headingLock(drive, mixer);
-            aim = new DriveCommands.Aim(drive, mixer, follower, hiveAim, () -> aimHeading,
+            aim = new DriveCommands.Aim(drive, mixer, follower, hiveAim, movingShot,
                     readiness::hasGivenUpOnTags, camera, this::gunnerCommandEnded);
         }
         if (collect != null) {
@@ -276,7 +279,8 @@ public class CompetitionTeleOp extends OpMode {
             shotQuality = scoringPosition.update(alliance, pose.x(), pose.y());
             leds.setState(shotQuality.ledState);
             // Every loop, so they have the robot's recent poses when an aim or collect starts
-            aimHeading = hiveAim.update(alliance, hiveTarget, pose);
+            double stillHeading = hiveAim.update(alliance, hiveTarget, pose);
+            movingShot.update(hiveAim.aimPoint(alliance, pose), stillHeading, pose, follower.velocity());
             collect.update(camera.findBalls(), alliance);
             drive.readDriver(gamepad1);
         }
@@ -306,9 +310,11 @@ public class CompetitionTeleOp extends OpMode {
     private void setFlywheels(Pose pose) {
         boolean wanted = shotRequested || pollenLaunch.isScheduled() || nectarLaunch.isScheduled()
                 || fireAll.isScheduled() || (aim != null && aim.isScheduled());
-        shotPoint = hiveAim.shotPoint(aim != null && aim.isScheduled());
-        double nectarRpm = nectarRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
-        double pollenRpm = pollenRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
+        boolean aiming = aim != null && aim.isScheduled();
+        shotPoint = hiveAim.shotPoint(aiming);
+        // Only the aim turns the robot to allow for its movement, so with it off the speeds don't either
+        double nectarRpm = aiming ? movingShot.nectarRpm() : nectarRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
+        double pollenRpm = aiming ? movingShot.pollenRpm() : pollenRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
         // Never above the shooting RPM, so an idleRPM set too high just means no idling
         nectarLauncher.runToRPM(wanted ? nectarRpm : Math.min(idleRPM, nectarRpm));
         pollenLauncher.runToRPM(wanted ? pollenRpm : Math.min(idleRPM, pollenRpm));
@@ -516,9 +522,11 @@ public class CompetitionTeleOp extends OpMode {
                 : rejectBall.isScheduled() ? "REJECTING" : intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");
         telemetryM.addData("Gunner", aim != null && aim.isLocked() ? "AIM LOCKED" : aim != null && aim.isScheduled() ? "AIMING" : "IDLE");
         if (aim != null && aim.isScheduled()) {
-            double error = Math.toDegrees(Angle.normalizeSigned(aimHeading - follower.pose().heading()));
+            double error = Math.toDegrees(Angle.normalizeSigned(movingShot.heading() - follower.pose().heading()));
             telemetryM.addData("Aim", String.format("%s, %.1f deg off, %.2f rad/s",
                     hiveAim.isFromVision() ? "camera" : "odometry", error, follower.twist().omega));
+            telemetryM.addData("Moving Shot", !MovingShot.enabled ? "OFF"
+                    : String.format("%.2f m/s, %s", movingShot.speed(), movingShot.isReady() ? "ok" : "too fast, not steady or out of range"));
         }
         telemetryM.addData("Pollen Launch", launchState(pollenLaunch));
         telemetryM.addData("Nectar Launch", launchState(nectarLaunch));
