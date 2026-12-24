@@ -2,8 +2,10 @@ package org.firstinspires.ftc.teamcode.commands;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import com.pedropathing.math.Pose;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
@@ -33,11 +35,12 @@ public class MatchStateTest {
     }
 
     @Test
-    public void poseOrIsTheFallbackUntilAnAutoSaves() {
+    public void restingPoseOrIsTheFallbackUntilAnAutoSaves() {
         Pose fallback = new Pose(72, 72, 0);
-        assertEquals(fallback, MatchState.poseOr(fallback));
+        HardwareMap noPinpoint = mock(HardwareMap.class);
+        assertEquals(fallback, MatchState.restingPoseOr(noPinpoint, fallback));
         Pose end = new Pose(30, 40, 1.5);
         MatchState.save(Alliance.RED, end);
-        assertEquals(end, MatchState.poseOr(fallback));
+        assertEquals(end, MatchState.restingPoseOr(noPinpoint, fallback));
     }
 }
