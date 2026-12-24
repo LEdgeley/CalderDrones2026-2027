@@ -58,6 +58,7 @@ Names are as they appear on the Driver Station. "Robot" means the real robot, "S
 | Fly Me To The Wheel | Tuning | `FlyMeToTheWheel` | Holds one flywheel at a target RPM | Tuning |
 | Flywheel Tuner | Tuning | `FlywheelTuner` | Feedforward, step and shot tests for a flywheel's gains | Tuning |
 | Flywheel Characterization | Tuning | `FlywheelCharacterization` | Runs one launcher and logs each launch it detects, to line up with slow-motion video | Tuning |
+| Odometry Characterization | Tuning | `OdometryCharacterization` | Drives itself through a set of manoeuvres and logs the odometry, to compare with a video from above. The filming guide and script are in the sim's repository, `Tools/odometry` | Tuning |
 | LED Strobe | Tuning | `LedStrobe` | Flashes a Blinkin strobe pattern, for measuring a camera's rolling-shutter readout | Tuning |
 
 The Looping Autos share their code in `LoopingAuto`, and each station's class only sets its alliance and starting spot.
