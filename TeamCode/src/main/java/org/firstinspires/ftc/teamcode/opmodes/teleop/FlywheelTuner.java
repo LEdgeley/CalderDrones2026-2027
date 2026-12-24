@@ -7,10 +7,10 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
+import org.firstinspires.ftc.teamcode.helpers.Battery;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 
@@ -111,7 +111,7 @@ public class FlywheelTuner extends OpMode {
     private final SystemStatus status = new SystemStatus();
     private BulkCache bulkCache;
     private Flywheel flywheel;
-    private VoltageSensor voltageSensor;  // null if there's no hub to read it from
+    private Battery battery;
     private TelemetryManager telemetryM;
     private final ElapsedTime modeTimer = new ElapsedTime();
     private final ElapsedTime loopTimer = new ElapsedTime();
@@ -159,7 +159,7 @@ public class FlywheelTuner extends OpMode {
         flywheel = new Flywheel(hardwareMap, motorName, direction);
         flywheel.useEncoder(hardwareMap, encoderPort);
         applySettings();
-        voltageSensor = hardwareMap.voltageSensor.iterator().hasNext() ? hardwareMap.voltageSensor.iterator().next() : null;
+        battery = Battery.of(hardwareMap);
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
         status.check("Flywheel", flywheel.missingDevices());
 
@@ -246,7 +246,7 @@ public class FlywheelTuner extends OpMode {
             telemetry.addData("FAULT", flywheel.faultMessage() + " (start a test again to retry)");
         }
         telemetry.addData("Mode", mode);
-        if (voltageSensor != null) telemetry.addData("Battery", "%.2f V", voltageSensor.getVoltage());
+        if (!Double.isNaN(battery.volts())) telemetry.addData("Battery", "%.2f V", battery.volts());
         telemetry.addData("Loop time", "%.0f ms", loopMs);
         telemetry.addData("Gains", "kP %.6f  kI %.7f  kD %.7f", flywheel.getKP(), flywheel.getKI(), flywheel.getKD());
         telemetry.addData("Feedforward", "kV %.10f  kS %.6f", flywheel.getKV(), flywheel.getKS());
@@ -327,8 +327,8 @@ public class FlywheelTuner extends OpMode {
             ffRPMSum += flywheel.rawRPM();
             ffRPMCount++;
             // The battery sags under load, so it's read while the wheel is held at this power
-            if (voltageSensor != null) {
-                ffVoltageSum += voltageSensor.getVoltage();
+            if (!Double.isNaN(battery.volts())) {
+                ffVoltageSum += battery.volts();
                 ffVoltageCount++;
             }
         }

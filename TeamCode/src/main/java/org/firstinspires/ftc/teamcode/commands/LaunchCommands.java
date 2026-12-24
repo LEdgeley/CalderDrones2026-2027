@@ -33,14 +33,12 @@ public final class LaunchCommands {
 
     /** One launcher: its flywheel, how to feed it, whether its gate is open, and its gate's requirement. */
     public static class Launcher {
-        final String name;
         final Flywheel flywheel;
         final Runnable feed;
         final BooleanSupplier gateOpen;
         final Object gate;
 
-        public Launcher(String name, Flywheel flywheel, Runnable feed, BooleanSupplier gateOpen, Object gate) {
-            this.name = name;
+        public Launcher(Flywheel flywheel, Runnable feed, BooleanSupplier gateOpen, Object gate) {
             this.flywheel = flywheel;
             this.feed = feed;
             this.gateOpen = gateOpen;

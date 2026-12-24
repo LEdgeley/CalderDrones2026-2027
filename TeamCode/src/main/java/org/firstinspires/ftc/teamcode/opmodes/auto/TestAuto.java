@@ -35,8 +35,8 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * end of the path, and fires pollenShots Pollen. Each shot waits until the Pollen flywheel is at
  * speed and the heading has settled on the aim.
  *
- * The Pollen flywheel runs from the start: at the default speed until the camera sees our tags, then
- * at the RPM for the distance to the CELL.
+ * The Pollen flywheel runs from the start: at the RPM for odometry's distance to the CELL until
+ * the camera sees our tags, then for the camera's.
  */
 @Autonomous(name = "Test Auto", group = "Autonomous")
 @Configurable
@@ -94,7 +94,7 @@ public class TestAuto extends LinearOpMode {
         gates = new Gates(hardwareMap);
         camera = new LimelightCamera(hardwareMap, alliance);
         // Takes about a second on the Control Hub
-        pollenRpmTable = new RpmTable(LaunchModel.Launcher.POLLEN);
+        pollenRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
 
         telemetry.addData("Status", "Initialized");
         telemetry.update();

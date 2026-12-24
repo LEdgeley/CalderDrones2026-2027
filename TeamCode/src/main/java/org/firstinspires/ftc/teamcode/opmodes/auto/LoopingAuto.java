@@ -235,8 +235,8 @@ public abstract class LoopingAuto extends LinearOpMode {
         gates = new Gates(hardwareMap);
         intake = new Intake(hardwareMap);
         camera = new LimelightCamera(hardwareMap, alliance());
-        pollenRpmTable = new RpmTable(LaunchModel.Launcher.POLLEN);
-        nectarRpmTable = new RpmTable(LaunchModel.Launcher.NECTAR);
+        pollenRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
+        nectarRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.NECTAR);
 
         telemetry.addData("Status", "Initialized");
         telemetry.update();

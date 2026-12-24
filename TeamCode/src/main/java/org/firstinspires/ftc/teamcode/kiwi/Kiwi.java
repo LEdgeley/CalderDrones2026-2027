@@ -7,11 +7,9 @@ import com.pedropathing.utils.Utils;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.teamcode.helpers.Battery;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -25,7 +23,7 @@ import java.util.Map;
 public class Kiwi implements Drivetrain {
     public final KiwiConfig config;
     private final CachedMotor[] motors;
-    private final VoltageSensor voltageSensor;
+    private final Battery battery;
     public final double[] wheelPowers = new double[3];
 
     private static final int A = 0;
@@ -33,13 +31,9 @@ public class Kiwi implements Drivetrain {
     private static final int C = 2;
 
     private static final double SIN_60 = Math.sqrt(3) / 2.0;
-    /** The battery voltage is read at most this often, as each read takes loop time. */
-    private static final double VOLTAGE_READ_INTERVAL_SECONDS = 0.1;
 
     private double powerScale = 1.0;
     private DrivePowers drivePowers = DrivePowers.zero();
-    private final ElapsedTime voltageTimer = new ElapsedTime();
-    private double voltage = Double.NaN;
 
     public Kiwi(HardwareMap map, KiwiConfig config) {
         this.config = config;
@@ -61,7 +55,7 @@ public class Kiwi implements Drivetrain {
         motors[B].setDirection(config.motorBDirection.get());
         motors[C].setDirection(config.motorCDirection.get());
 
-        voltageSensor = map.voltageSensor.iterator().next();
+        battery = Battery.of(map);
 
         setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
     }
@@ -208,24 +202,10 @@ public class Kiwi implements Drivetrain {
         }
     }
 
-    /**
-     * Total current of the three motors in amps. Motor current isn't in the bulk read, so this
-     * makes three hardware reads: avoid calling it every loop.
-     */
-    public double currentAmps() {
-        double total = 0;
-        for (CachedMotor motor : motors) {
-            total += motor.raw().getCurrent(CurrentUnit.AMPS);
-        }
-        return total;
-    }
-
-    /** Scale factor for voltage compensation, from a battery reading at most VOLTAGE_READ_INTERVAL_SECONDS old. */
+    /** Scale factor for voltage compensation. */
     private double getVoltageNormalized() {
-        if (Double.isNaN(voltage) || voltageTimer.seconds() > VOLTAGE_READ_INTERVAL_SECONDS) {
-            voltage = voltageSensor.getVoltage();
-            voltageTimer.reset();
-        }
+        double voltage = battery.volts();
+        if (!(voltage > 1)) return 1.0;  // no reading
         double nominalVoltage = config.nominalVoltage.get();
         double staticFrictionCoefficient = config.staticFrictionCoefficient.get();
         return (nominalVoltage - (nominalVoltage * staticFrictionCoefficient)) / (voltage

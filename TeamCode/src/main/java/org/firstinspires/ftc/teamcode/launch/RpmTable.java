@@ -7,9 +7,14 @@ import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveCells;
 import org.firstinspires.ftc.teamcode.vision.HiveTarget;
 
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.Map;
+
 /**
- * Flywheel RPM against distance for one launcher, worked out with LaunchModel when it's created (at INIT),
- * so the OpMode loop only does a lookup. Distances are horizontal, from the launcher's axle to
+ * Flywheel RPM against distance for one launcher, worked out with LaunchModel when it's created, so the
+ * OpMode loop only does a lookup. That takes about a second on the Control Hub, so OpModes get theirs
+ * from forLauncher(), which keeps them for the next OpMode. Distances are horizontal, from the launcher's axle to
  * LimelightCamera's target point.
  */
 public class RpmTable {
@@ -22,6 +27,24 @@ public class RpmTable {
     private final LaunchModel.Launcher launcher;
     private final double[] rpm;
     private final double[] carrySeconds;
+
+    private static final Map<LaunchModel.Launcher, RpmTable> KEPT = new EnumMap<>(LaunchModel.Launcher.class);
+    /** The flight model settings a table was worked out with. */
+    private final double[] settings = modelSettings();
+
+    /** This launcher's table: the one from an earlier OpMode, unless the flight model's settings have changed since. */
+    public static synchronized RpmTable forLauncher(LaunchModel.Launcher launcher) {
+        RpmTable table = KEPT.get(launcher);
+        if (table == null || !Arrays.equals(table.settings, modelSettings())) {
+            table = new RpmTable(launcher);
+            KEPT.put(launcher, table);
+        }
+        return table;
+    }
+
+    private static double[] modelSettings() {
+        return new double[] {LaunchModel.dragCoefficient, LaunchModel.liftCoefficient, LaunchModel.exitSpeedRatio};
+    }
 
     public RpmTable(LaunchModel.Launcher launcher) {
         this.launcher = launcher;

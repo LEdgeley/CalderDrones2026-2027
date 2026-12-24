@@ -51,31 +51,4 @@ public class HiveTarget {
     public double horizontalDistanceFrom(double forward, double left) {
         return Math.hypot(x - forward, y - left);
     }
-
-    /** Field heading that points the robot's centre line straight at the target. */
-    public double targetHeading(double currentHeading) {
-        return targetHeading(currentHeading, 0.0);
-    }
-
-    /**
-     * Field heading that makes a launcher, mounted parallel to the robot's centre line and
-     * launcherLeft to the left of it, fire straight through the target.
-     *
-     * @param currentHeading the robot's field heading when the image was captured (radians, CCW positive)
-     */
-    public double targetHeading(double currentHeading, double launcherLeft) {
-        double range = horizontalDistance();
-        if (range < 1e-6) return currentHeading;
-        // Turning by theta puts the target at a sideways offset of range * sin(bearing - theta),
-        // which must equal launcherLeft for the launcher's line to pass through it
-        double ratio = Math.max(-1.0, Math.min(1.0, launcherLeft / range));
-        double turn = bearing() - Math.asin(ratio);
-        return normalize(currentHeading + turn);
-    }
-
-    private static double normalize(double angle) {
-        while (angle > Math.PI) angle -= 2 * Math.PI;
-        while (angle <= -Math.PI) angle += 2 * Math.PI;
-        return angle;
-    }
 }

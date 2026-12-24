@@ -26,10 +26,6 @@ public class SystemStatus {
         messages.add(system + " DISABLED: " + reason);
     }
 
-    public boolean allAvailable() {
-        return messages.isEmpty();
-    }
-
     public void addTelemetry(TelemetryManager telemetryM) {
         for (String message : messages) telemetryM.addLine(message);
     }

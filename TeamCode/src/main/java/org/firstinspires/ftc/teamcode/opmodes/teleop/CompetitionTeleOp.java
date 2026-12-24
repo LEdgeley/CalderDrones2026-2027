@@ -26,6 +26,7 @@ import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
 import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
+import org.firstinspires.ftc.teamcode.helpers.LightBar;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.intake.Intake;
@@ -103,9 +104,6 @@ public class CompetitionTeleOp extends OpMode {
     private static final double FAULT_FLASH_INTERVAL_SECONDS = 2.0;
     private static final double FAULT_FLASH_SECONDS = 0.3;
 
-    /** The SDK's Gamepad.LED_DURATION_CONTINUOUS. */
-    private static final int LED_CONTINUOUS = -1;
-
     private final SystemStatus status = new SystemStatus();
     private BulkCache bulkCache;
     private Follower follower;  // null (and drive too) when a drive device is missing
@@ -131,6 +129,7 @@ public class CompetitionTeleOp extends OpMode {
     private CollectAssist collect;  // null when the drive is disabled
 
     private Leds leds;
+    private LightBar driverLight, gunnerLight;
     private final ScoringPosition scoringPosition = new ScoringPosition();
     private ShotQuality shotQuality;
 
@@ -158,6 +157,8 @@ public class CompetitionTeleOp extends OpMode {
         Scheduler.reset();
         bulkCache = new BulkCache(hardwareMap);
         leds = new Leds(hardwareMap);
+        driverLight = new LightBar(gamepad1);
+        gunnerLight = new LightBar(gamepad2);
         if (MatchState.alliance() != null) alliance = MatchState.alliance();
         // Before the follower is made, which recalibrates the Pinpoint: the robot has to have stopped
         autoPose = MatchState.restingPoseOr(hardwareMap, null);
@@ -181,8 +182,8 @@ public class CompetitionTeleOp extends OpMode {
         status.check("Intake", intake.missingDevices());
         status.check("LEDs", leds.missingDevices());
 
-        pollenRpmTable = new RpmTable(LaunchModel.Launcher.POLLEN);
-        nectarRpmTable = new RpmTable(LaunchModel.Launcher.NECTAR);
+        pollenRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
+        nectarRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.NECTAR);
         movingShot = new MovingShot(pollenRpmTable, nectarRpmTable);
 
         buildCommands();
@@ -197,9 +198,9 @@ public class CompetitionTeleOp extends OpMode {
                 () -> collectCommand != null && collectCommand.isScheduled(),
                 // Read the field, as aim is made below. Not aiming means the gunner is aiming by hand.
                 () -> aim == null || !aim.isScheduled() || aim.isLocked());
-        LaunchCommands.Launcher pollen = new LaunchCommands.Launcher("Pollen", pollenLauncher,
+        LaunchCommands.Launcher pollen = new LaunchCommands.Launcher(pollenLauncher,
                 gates::feedPollen, gates::isPollenOpen, Requirements.POLLEN_GATE);
-        LaunchCommands.Launcher nectar = new LaunchCommands.Launcher("Nectar", nectarLauncher,
+        LaunchCommands.Launcher nectar = new LaunchCommands.Launcher(nectarLauncher,
                 gates::feedNectar, gates::isNectarOpen, Requirements.NECTAR_GATE);
         pollenLaunch = new LaunchCommands.Launch(pollen, conditions, this::gunnerCommandEnded);
         nectarLaunch = new LaunchCommands.Launch(nectar, conditions, this::gunnerCommandEnded);
@@ -225,9 +226,8 @@ public class CompetitionTeleOp extends OpMode {
     public void init_loop() {
         if (gamepad1.dpadLeftWasPressed() || gamepad2.dpadLeftWasPressed()) alliance = Alliance.RED;
         if (gamepad1.dpadRightWasPressed() || gamepad2.dpadRightWasPressed()) alliance = Alliance.BLUE;
-        double[] colour = allianceColour();
-        gamepad1.setLedColor(colour[0], colour[1], colour[2], LED_CONTINUOUS);
-        gamepad2.setLedColor(colour[0], colour[1], colour[2], LED_CONTINUOUS);
+        driverLight.show(allianceColour());
+        gunnerLight.show(allianceColour());
         telemetry.addData("Alliance", alliance + (MatchState.alliance() != null ? " (from the auto)" : ""));
         // A single | (not ||) so both gamepads are always checked: each ...WasPressed() call also
         // clears that button's "pressed" flag, and || would skip gamepad2's check when gamepad1's is true.
@@ -485,14 +485,14 @@ public class CompetitionTeleOp extends OpMode {
         else if (aim != null && aim.isScheduled()) gunner = new double[]{0, 0.4, 1};
         else if (pollenLaunch.isWaiting() || nectarLaunch.isWaiting() || fireAll.isScheduled()) gunner = new double[]{1, 0.6, 0};
         else gunner = dim(allianceColour());
-        gamepad2.setLedColor(gunner[0], gunner[1], gunner[2], LED_CONTINUOUS);
+        gunnerLight.show(gunner);
 
         double[] driver;
         if (collectCommand != null && collectCommand.isScheduled()) driver = new double[]{0.6, 0, 1};
         else if (rejectBall.isScheduled()) driver = new double[]{1, 0.3, 0};
         else if (intakeIn.isScheduled()) driver = new double[]{0, 1, 0.6};
         else driver = dim(allianceColour());
-        gamepad1.setLedColor(driver[0], driver[1], driver[2], LED_CONTINUOUS);
+        driverLight.show(driver);
     }
 
     private double[] allianceColour() {

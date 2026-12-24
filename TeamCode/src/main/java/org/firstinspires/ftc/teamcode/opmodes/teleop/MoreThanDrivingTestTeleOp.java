@@ -40,11 +40,11 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * Right trigger   Feed a Pollen (only when its flywheel is at speed)
  * Left trigger    Feed a Nectar (only when its flywheel is at speed)
  *
- * The flywheels always run, at the RPM for the camera's distance to the CELL, or the default speed
+ * The flywheels always run, at the RPM for the camera's distance to the CELL, or odometry's
  * when no tags are in view. The LEDs show how good the robot's position is for scoring.
  *
  * Any part whose devices are missing is disabled and listed on telemetry, and the rest carries on:
- * e.g. with no Limelight the flywheels use the default speed and auto-aim uses odometry only.
+ * e.g. with no Limelight the flywheels and auto-aim go by odometry only.
  */
 @TeleOp(name = "More Than Driving Test", group = "TeleOp")
 @Configurable
@@ -111,8 +111,8 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         status.check("LEDs", leds.missingDevices());
 
         // Takes about a second on the Control Hub
-        pollenRpmTable = new RpmTable(LaunchModel.Launcher.POLLEN);
-        nectarRpmTable = new RpmTable(LaunchModel.Launcher.NECTAR);
+        pollenRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
+        nectarRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.NECTAR);
 
         telemetry.addData("Status", "Initialized. Circle toggles robot/field-centric.");
         telemetry.addData("Start", MatchState.pose() != null ? "where the auto finished" : "the default pose (no auto has run)");

@@ -50,7 +50,7 @@ public class CollectAssistTest {
     }
 
     private FloorBall ball(FloorBall.Kind kind, double x, double y) {
-        return new FloorBall(kind, x, y, false, frame, 0L);
+        return new FloorBall(kind, x, y, frame, 0L);
     }
 
     /** A fresh camera frame holding balls of these kinds at these robot-frame positions {x, y}. */

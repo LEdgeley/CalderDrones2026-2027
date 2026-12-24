@@ -139,10 +139,6 @@ public class TeleOpDrive {
         return headingState == HeadingState.AIMING;
     }
 
-    public double getTargetHeading() {
-        return targetHeading;
-    }
-
     /** Call every loop, after follower.update(). */
     public void update(Gamepad gamepad) {
         update(gamepad, null);
