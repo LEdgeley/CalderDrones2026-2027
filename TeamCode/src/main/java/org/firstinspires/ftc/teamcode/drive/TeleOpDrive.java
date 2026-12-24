@@ -59,9 +59,10 @@ public class TeleOpDrive {
 
     /**
      * How far (s) auto-aim leads a heading that's changing as the robot drives. Raise it if the robot
-     * trails behind the aim while driving past the HIVE, and lower it if it runs ahead.
+     * trails behind the aim while driving past the HIVE, and lower it if it runs ahead. In the sim
+     * launches never went at 0.05, waited up to 2.5 s for the lock at 0.1 and went within 0.5 s at 0.2.
      */
-    public static double aimLeadSeconds = 0.1;
+    public static double aimLeadSeconds = 0.2;
 
     // Driver input tuning
     public static double turnDeadband = 0.05;

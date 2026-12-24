@@ -22,9 +22,10 @@ public class MovingOddsGenerator {
     // Shot-to-shot spreads (standard deviations). ESTIMATES, as in the sim's Data/sim_physics.json: not
     // measured yet. Change them there too.
     static final double SPEED_SD = 0.01, ELEVATION_SD = 1.0, AZIMUTH_SD = 0.5;
-    // How well the robot knows its velocity (m/s, and more per m/s) and holds the aim (degrees, and more per m/s)
+    // How well the robot knows its velocity (m/s, and more per m/s) and holds the aim (degrees, and more per m/s
+    // across the CELL, which is what turns it). The aim's are from launches in the sim (BiobuzzHub.MovingShots).
     static final double VELOCITY_SD = 0.02, VELOCITY_SD_PER_SPEED = 0.05;
-    static final double HEADING_SD = 0.5, HEADING_SD_PER_SPEED = 2.0;
+    static final double HEADING_SD = 0.5, HEADING_SD_PER_SPEED = 3.5;
 
     private static final int SHOTS = 2000;
     /** The CELL from square on and from either side of it. The worst is kept. */
@@ -41,7 +42,7 @@ public class MovingOddsGenerator {
         double x = -metres * toX, y = -metres * toY, still = Math.atan2(toY, toX);
         double speed = Math.hypot(vx, vy);
         double velocitySd = speed > 0 ? VELOCITY_SD + VELOCITY_SD_PER_SPEED * speed : 0;
-        double headingSd = Math.toRadians(HEADING_SD + HEADING_SD_PER_SPEED * speed);
+        double headingSd = Math.toRadians(HEADING_SD + HEADING_SD_PER_SPEED * Math.abs(right));
         MovingShot shot = new MovingShot(POLLEN, NECTAR);
         Random random = new Random(20261224);  // the same errors everywhere, so the table is smooth
         int both = 0;
