@@ -242,6 +242,10 @@ public abstract class LoopingAuto extends LinearOpMode {
         telemetry.update();
 
         waitForStart();
+        if (isStopRequested()) {  // cancelled in INIT: nothing ran, so there's nothing to hand to TeleOp
+            camera.stop();
+            return;
+        }
         intake.allowDeploy();  // the intake stays stowed through INIT
         bulkCache.clear();
         pollenLauncher.reset();

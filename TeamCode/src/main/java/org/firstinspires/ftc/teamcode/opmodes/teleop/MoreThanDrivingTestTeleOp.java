@@ -192,10 +192,15 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         boolean collecting = collect != null && collect.isActive();
         if (!collecting) intake.update();  // the collect updates it itself; does nothing while stowed
 
+        // The gamepad remembers a press until it's read, so read both buttons during a collect too:
+        // otherwise a press then would start the aim or switch the drive mode when the collect ends
+        boolean aimPressed = gamepad1.squareWasPressed();
+        if (collecting) gamepad1.circleWasPressed();
+
         if (drive != null && !collecting) {
             // After a collect, hold the heading it left the robot at
             if (wasCollecting) drive.start();
-            if (gamepad1.squareWasPressed()) {
+            if (aimPressed) {
                 hiveAim.reset();
                 drive.startAiming();
             }
