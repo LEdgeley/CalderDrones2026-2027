@@ -166,7 +166,7 @@ The BIOBUZZ sim ([LEdgeley/BioBuzzSim](https://github.com/LEdgeley/BioBuzzSim)) 
 The Limelight needs two pipelines, set up on its web page:
 
 - **Pipeline 0** (`LimelightConstants.aprilTagPipeline`): AprilTags, family 36h11, tag size 82.5 mm.
-- **Pipeline 1** (`LimelightConstants.floorPipeline`): the Python pipeline. Paste in `TeamCode/limelight/floor_balls.py`. Its HSV ranges are placeholders to tune under field-like lighting.
+- **Pipeline 1** (`LimelightConstants.floorPipeline`): the Python pipeline. Paste in `TeamCode/limelight/floor_balls.py`. Its HSV ranges are placeholders to tune under field-like lighting, and its `CAMERA_UP`, `CAMERA_PITCH` and `VERTICAL_FOV` must match `LimelightConstants`. Paste it in again whenever it changes. `python test_floor_balls.py`, in the same folder, tests it on a computer with drawn images.
 
 ### Unit tests
 
