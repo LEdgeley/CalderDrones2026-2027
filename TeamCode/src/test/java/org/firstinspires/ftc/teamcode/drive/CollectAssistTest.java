@@ -15,6 +15,7 @@ import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.FloorBall;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
+import org.firstinspires.ftc.teamcode.vision.PoseHistory;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -46,7 +47,7 @@ public class CollectAssistTest {
         camera = mock(LimelightCamera.class);
         when(camera.isFloorAvailable()).thenReturn(true);
         intake = mock(Intake.class);
-        assist = new CollectAssist(follower, camera, intake, () -> now[0]);
+        assist = new CollectAssist(follower, camera, intake, new PoseHistory(), () -> now[0]);
     }
 
     private FloorBall ball(FloorBall.Kind kind, double x, double y) {

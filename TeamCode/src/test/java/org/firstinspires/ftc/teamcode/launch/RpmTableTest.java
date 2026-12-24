@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveAim;
 import org.firstinspires.ftc.teamcode.vision.HiveCells;
 import org.firstinspires.ftc.teamcode.vision.HiveTarget;
+import org.firstinspires.ftc.teamcode.vision.PoseHistory;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -57,10 +58,12 @@ public class RpmTableTest {
     /** The image was 1.5 m from the target, and the robot has driven 0.2 m closer since. */
     @Test
     public void theRpmAllowsForMovementSinceTheImage() {
-        HiveAim aim = new HiveAim();
+        PoseHistory history = new PoseHistory();
+        HiveAim aim = new HiveAim(history);
         HiveTarget seen = target(1.5, System.nanoTime());
-        aim.update(Alliance.RED, null, POSE);
+        history.record(POSE);
         Pose now = new Pose(POSE.x(), POSE.y() + Units.metresToInches(0.2), POSE.heading());
+        history.record(now);
         aim.update(Alliance.RED, seen, now);
         double rpm = table.rpmFor(aim.shotPoint(true), seen, Alliance.RED, now);
         assertEquals(rpmAhead(1.3), rpm, 1e-6);

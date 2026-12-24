@@ -7,7 +7,7 @@ import com.pedropathing.ivy.behaviors.ConflictBehavior;
 import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.ivy.behaviors.InterruptedBehavior;
 
-import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
+import org.firstinspires.ftc.teamcode.launch.BallLauncher;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 import java.util.Arrays;
@@ -21,7 +21,8 @@ import java.util.function.Consumer;
  * (one that is has the camera down), the camera is up with a distance (ShotReadiness), the aim is
  * locked if auto-aim is on (so a shot never leaves while the robot is still turning; with auto-aim
  * off the gunner is aiming by hand and nothing is checked), and the flywheel is at that distance's
- * RPM. The OpMode sets the flywheels' RPM every loop.
+ * RPM. The OpMode sets the flywheels' RPM every loop. Each launch claims its launcher's Gate, so a
+ * launcher only has one launch at a time.
  */
 @Configurable
 public final class LaunchCommands {
@@ -29,26 +30,6 @@ public final class LaunchCommands {
     public static double fireAllIntervalMs = 300;
 
     private LaunchCommands() {
-    }
-
-    /** One launcher: its flywheel, how to feed it, whether its gate is open, and its gate's requirement. */
-    public static class Launcher {
-        final Flywheel flywheel;
-        final Runnable feed;
-        final BooleanSupplier gateOpen;
-        final Object gate;
-
-        public Launcher(Flywheel flywheel, Runnable feed, BooleanSupplier gateOpen, Object gate) {
-            this.flywheel = flywheel;
-            this.feed = feed;
-            this.gateOpen = gateOpen;
-            this.gate = gate;
-        }
-
-        void fire() {
-            feed.run();
-            flywheel.shotFired();
-        }
     }
 
     /** What every launch waits for apart from its flywheel. */
@@ -86,12 +67,12 @@ public final class LaunchCommands {
 
     /** One shot from one launcher, queued until it can go. */
     public static class Launch implements Command {
-        private final Launcher launcher;
+        private final BallLauncher launcher;
         private final Conditions conditions;
         private final Consumer<EndCondition> onEnd;
         private boolean fed;
 
-        public Launch(Launcher launcher, Conditions conditions, Consumer<EndCondition> onEnd) {
+        public Launch(BallLauncher launcher, Conditions conditions, Consumer<EndCondition> onEnd) {
             this.launcher = launcher;
             this.conditions = conditions;
             this.onEnd = onEnd;
@@ -134,13 +115,13 @@ public final class LaunchCommands {
 
         @Override
         public boolean done() {
-            return fed && !launcher.gateOpen.getAsBoolean();
+            return fed && !launcher.gate.isOpen();
         }
 
         @Override
         public void execute() {
             if (fed) return;
-            if (conditions.ready() && launcher.flywheel.isReady()) {
+            if (conditions.ready() && launcher.isReady()) {
                 launcher.fire();
                 fed = true;
             }
@@ -154,7 +135,7 @@ public final class LaunchCommands {
 
     /** Fire everything: feeds each launcher whenever it's ready, until held() goes false. */
     public static class FireAll implements Command {
-        private final Launcher[] launchers;
+        private final BallLauncher[] launchers;
         private final Conditions conditions;
         private final BooleanSupplier held;
         /** Each launcher's last feed (System.nanoTime()), or 0 if it hasn't fed in this hold. */
@@ -162,12 +143,12 @@ public final class LaunchCommands {
         private final Set<Object> gates = new HashSet<>();
         private int feeds;
 
-        public FireAll(Conditions conditions, BooleanSupplier held, Launcher... launchers) {
+        public FireAll(Conditions conditions, BooleanSupplier held, BallLauncher... launchers) {
             this.launchers = launchers;
             this.conditions = conditions;
             this.held = held;
             lastFeedNanos = new long[launchers.length];
-            for (Launcher launcher : launchers) gates.add(launcher.gate);
+            for (BallLauncher launcher : launchers) gates.add(launcher.gate);
         }
 
         public int feeds() {
@@ -215,9 +196,9 @@ public final class LaunchCommands {
             if (!conditions.ready()) return;
             long now = System.nanoTime();
             for (int i = 0; i < launchers.length; i++) {
-                Launcher l = launchers[i];
+                BallLauncher l = launchers[i];
                 boolean spaced = lastFeedNanos[i] == 0 || now - lastFeedNanos[i] >= (long) (fireAllIntervalMs * 1e6);
-                if (spaced && !l.gateOpen.getAsBoolean() && l.flywheel.isReady()) {
+                if (spaced && !l.gate.isOpen() && l.isReady()) {
                     l.fire();
                     lastFeedNanos[i] = now;
                     feeds++;

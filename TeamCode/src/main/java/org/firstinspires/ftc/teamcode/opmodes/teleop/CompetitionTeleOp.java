@@ -1,45 +1,34 @@
 package org.firstinspires.ftc.teamcode.opmodes.teleop;
 
 import com.bylazar.configurables.annotations.Configurable;
-import com.bylazar.telemetry.PanelsTelemetry;
-import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.math.Pose;
-import com.pedropathing.utils.Angle;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.commands.DriveCommands;
 import org.firstinspires.ftc.teamcode.commands.DriveMixer;
 import org.firstinspires.ftc.teamcode.commands.LaunchCommands;
-import org.firstinspires.ftc.teamcode.commands.Requirements;
 import org.firstinspires.ftc.teamcode.commands.RobotCommands;
 import org.firstinspires.ftc.teamcode.commands.ShotReadiness;
 import org.firstinspires.ftc.teamcode.drive.CollectAssist;
 import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
-import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
-import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
 import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
-import org.firstinspires.ftc.teamcode.helpers.LightBar;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.intake.Intake;
-import org.firstinspires.ftc.teamcode.launch.LaunchModel;
+import org.firstinspires.ftc.teamcode.launch.BallLauncher;
 import org.firstinspires.ftc.teamcode.launch.MovingShot;
-import org.firstinspires.ftc.teamcode.launch.RpmTable;
 import org.firstinspires.ftc.teamcode.launch.ScoringPosition;
+import org.firstinspires.ftc.teamcode.launch.Shooter;
 import org.firstinspires.ftc.teamcode.launch.ShotQuality;
 import org.firstinspires.ftc.teamcode.leds.Leds;
-import org.firstinspires.ftc.teamcode.leds.RobotState;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
-import org.firstinspires.ftc.teamcode.vision.HiveAim;
-import org.firstinspires.ftc.teamcode.vision.HiveTarget;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 /**
@@ -71,8 +60,8 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * the RPM for the distance.
  *
  * The rules between the two (who wins, who waits) come from the Ivy commands' requirements and
- * priorities (commands.Requirements), plus the few in rules() below. More Than Driving Test is the
- * one-gamepad version.
+ * priorities (commands.Requirements), plus the few in rules() below. What the drivers feel and see
+ * back is in CompetitionFeedback. More Than Driving Test is the one-gamepad version.
  */
 @TeleOp(name = "Competition TeleOp", group = "TeleOp")
 @Configurable
@@ -94,57 +83,37 @@ public class CompetitionTeleOp extends OpMode {
     /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
     public static boolean drawOnField = true;
 
-    // Rumbles (ms)
-    public static int queuedRumbleMs = 120;
-    public static int lockedRumbleMs = 300;
-    public static int cancelledRumbleMs = 700;
-    public static int collectOverRumbleMs = 300;
-
-    /** While a launcher has a fault, the LEDs flash LAUNCHER_FAULT this often, for FAULT_FLASH_SECONDS. */
-    private static final double FAULT_FLASH_INTERVAL_SECONDS = 2.0;
-    private static final double FAULT_FLASH_SECONDS = 0.3;
-
-    private final SystemStatus status = new SystemStatus();
+    // Those that aren't private are read by CompetitionFeedback
+    final SystemStatus status = new SystemStatus();
     private BulkCache bulkCache;
-    private Follower follower;  // null (and drive too) when a drive device is missing
-    private TeleOpDrive drive;
+    Follower follower;  // null (and drive too) when a drive device is missing
+    TeleOpDrive drive;
     private DriveMixer mixer;
-    private TelemetryManager telemetryM;
 
-    private Flywheel pollenLauncher;
-    private Flywheel nectarLauncher;
-    private RpmTable pollenRpmTable;
-    private RpmTable nectarRpmTable;
-    private Gates gates;
-
-    private LimelightCamera camera;
-    private HiveTarget hiveTarget;
-    private final HiveAim hiveAim = new HiveAim();
-    private MovingShot movingShot;
-    /** The field point the flywheels' speed is for, or null when it's odometry's nearest CELL. */
-    private double[] shotPoint;
-    private final ShotReadiness readiness = new ShotReadiness();
+    Shooter shooter;
+    MovingShot movingShot;
+    final ShotReadiness readiness = new ShotReadiness();
 
     private Intake intake;
-    private CollectAssist collect;  // null when the drive is disabled
+    CollectAssist collect;  // null when the drive is disabled
 
     private Leds leds;
-    private LightBar driverLight, gunnerLight;
     private final ScoringPosition scoringPosition = new ScoringPosition();
-    private ShotQuality shotQuality;
+    ShotQuality shotQuality;
 
     // Commands
-    private Command manualTranslation, headingLock, collectCommand, intakeIn, rejectBall, cameraUp, cameraDown;
-    private DriveCommands.Aim aim;
-    private LaunchCommands.Launch pollenLaunch, nectarLaunch;
-    private LaunchCommands.FireAll fireAll;
+    private Command manualTranslation, headingLock, cameraUp, cameraDown;
+    Command collectCommand, intakeIn, rejectBall;
+    DriveCommands.Aim aim;
+    LaunchCommands.Launch pollenLaunch, nectarLaunch;
+    LaunchCommands.FireAll fireAll;
 
     /** Set while the gunner cancels their own aim or launch, so it doesn't rumble as "cancelled". */
     private boolean gunnerCancelling = false;
     private final ElapsedTime optionsHeld = new ElapsedTime();
-    private final ElapsedTime faultFlashTimer = new ElapsedTime();
     private boolean optionsWasDown = false, reZeroed = false;
-    private String lastFeedback = "";
+    /** The rumbles, light bars and telemetry. */
+    private CompetitionFeedback feedback;
     /** Where the robot stopped after the auto, or null if none has run. */
     private Pose autoPose;
     /** The driver's INIT choice: start from where the auto finished (true) or the default (false). */
@@ -157,34 +126,23 @@ public class CompetitionTeleOp extends OpMode {
         Scheduler.reset();
         bulkCache = new BulkCache(hardwareMap);
         leds = new Leds(hardwareMap);
-        driverLight = new LightBar(gamepad1);
-        gunnerLight = new LightBar(gamepad2);
         if (MatchState.alliance() != null) alliance = MatchState.alliance();
         // Before the follower is made, which recalibrates the Pinpoint: the robot has to have stopped
         autoPose = MatchState.restingPoseOr(hardwareMap, null);
         follower = TeleOpDrive.createFollower(hardwareMap, autoPose != null ? autoPose : startingPose, status);
         drive = follower != null ? new TeleOpDrive(follower) : null;
         mixer = drive != null ? new DriveMixer(drive) : null;
-        telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
 
-        nectarLauncher = Flywheel.nectar(hardwareMap);
-        pollenLauncher = Flywheel.pollen(hardwareMap);
-        gates = new Gates(hardwareMap);
-        camera = new LimelightCamera(hardwareMap, alliance);
+        shooter = new Shooter(hardwareMap, alliance);
         intake = new Intake(hardwareMap);
-        collect = follower != null ? new CollectAssist(follower, camera, intake) : null;
+        collect = follower != null ? new CollectAssist(follower, shooter.camera, intake, shooter.poses) : null;
 
-        status.check("Nectar launcher", nectarLauncher.missingDevices());
-        status.check("Pollen launcher", pollenLauncher.missingDevices());
-        status.check("Feed gates", gates.missingDevices());
-        status.check("Vision", camera.missingDevices());
-        status.check("Floor vision (collect)", camera.floorMissingDevices());
+        shooter.check(status);
         status.check("Intake", intake.missingDevices());
         status.check("LEDs", leds.missingDevices());
 
-        pollenRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
-        nectarRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.NECTAR);
-        movingShot = new MovingShot(pollenRpmTable, nectarRpmTable);
+        movingShot = new MovingShot(shooter.pollen.rpmTable, shooter.nectar.rpmTable);
+        feedback = new CompetitionFeedback(this);
 
         buildCommands();
 
@@ -194,31 +152,27 @@ public class CompetitionTeleOp extends OpMode {
     }
 
     private void buildCommands() {
-        LaunchCommands.Conditions conditions = new LaunchCommands.Conditions(camera, readiness,
+        LaunchCommands.Conditions conditions = new LaunchCommands.Conditions(shooter.camera, readiness,
                 () -> collectCommand != null && collectCommand.isScheduled(),
                 // Read the field, as aim is made below. Not aiming means the gunner is aiming by hand.
                 () -> aim == null || !aim.isScheduled() || aim.isLocked());
-        LaunchCommands.Launcher pollen = new LaunchCommands.Launcher(pollenLauncher,
-                gates::feedPollen, gates::isPollenOpen, Requirements.POLLEN_GATE);
-        LaunchCommands.Launcher nectar = new LaunchCommands.Launcher(nectarLauncher,
-                gates::feedNectar, gates::isNectarOpen, Requirements.NECTAR_GATE);
-        pollenLaunch = new LaunchCommands.Launch(pollen, conditions, this::gunnerCommandEnded);
-        nectarLaunch = new LaunchCommands.Launch(nectar, conditions, this::gunnerCommandEnded);
-        fireAll = new LaunchCommands.FireAll(conditions, () -> gamepad2.right_bumper, pollen, nectar);
+        pollenLaunch = new LaunchCommands.Launch(shooter.pollen, conditions, this::gunnerCommandEnded);
+        nectarLaunch = new LaunchCommands.Launch(shooter.nectar, conditions, this::gunnerCommandEnded);
+        fireAll = new LaunchCommands.FireAll(conditions, () -> gamepad2.right_bumper, shooter.pollen, shooter.nectar);
 
         intakeIn = RobotCommands.intakeIn(intake);
         rejectBall = RobotCommands.rejectBall(intake);
-        cameraUp = RobotCommands.moveCamera(camera, LimelightCamera.Mode.TAGS);
-        cameraDown = RobotCommands.moveCamera(camera, LimelightCamera.Mode.FLOOR);
+        cameraUp = RobotCommands.moveCamera(shooter.camera, LimelightCamera.Mode.TAGS);
+        cameraDown = RobotCommands.moveCamera(shooter.camera, LimelightCamera.Mode.FLOOR);
 
         if (drive != null) {
             manualTranslation = DriveCommands.manualTranslation(drive, mixer);
             headingLock = DriveCommands.headingLock(drive, mixer);
-            aim = new DriveCommands.Aim(drive, mixer, follower, hiveAim, movingShot,
-                    readiness::hasGivenUpOnTags, camera, this::gunnerCommandEnded);
+            aim = new DriveCommands.Aim(drive, mixer, follower, shooter.aim, movingShot,
+                    readiness::hasGivenUpOnTags, shooter.camera, this::gunnerCommandEnded);
         }
         if (collect != null) {
-            collectCommand = RobotCommands.collect(collect, end -> feedback(gamepad1, collectOverRumbleMs, "Driver: collect over"));
+            collectCommand = RobotCommands.collect(collect, end -> feedback.collectOver());
         }
     }
 
@@ -226,8 +180,7 @@ public class CompetitionTeleOp extends OpMode {
     public void init_loop() {
         if (gamepad1.dpadLeftWasPressed() || gamepad2.dpadLeftWasPressed()) alliance = Alliance.RED;
         if (gamepad1.dpadRightWasPressed() || gamepad2.dpadRightWasPressed()) alliance = Alliance.BLUE;
-        driverLight.show(allianceColour());
-        gunnerLight.show(allianceColour());
+        feedback.showAlliance();
         telemetry.addData("Alliance", alliance + (MatchState.alliance() != null ? " (from the auto)" : ""));
         // A single | (not ||) so both gamepads are always checked: each ...WasPressed() call also
         // clears that button's "pressed" flag, and || would skip gamepad2's check when gamepad1's is true.
@@ -255,8 +208,7 @@ public class CompetitionTeleOp extends OpMode {
             }
         }
         bulkCache.clear();
-        nectarLauncher.reset();
-        pollenLauncher.reset();
+        shooter.start();
         intake.allowDeploy();  // the intake stays stowed through INIT
         if (drive != null) {
             drive.start();
@@ -267,58 +219,45 @@ public class CompetitionTeleOp extends OpMode {
     @Override
     public void loop() {
         bulkCache.clear();
-        camera.setAlliance(alliance);
-        hiveTarget = camera.findTarget();
-
+        if (follower != null) follower.update();
         Pose pose = follower != null ? follower.pose() : null;
-        gates.update();
+        // Every loop, so the aim and collect have the robot's recent poses when they start
+        shooter.update(alliance, pose);
 
-        if (follower != null) {
-            follower.update();
-            pose = follower.pose();
+        if (pose != null) {
             shotQuality = scoringPosition.update(alliance, pose.x(), pose.y());
             leds.setState(shotQuality.ledState);
-            // Every loop, so they have the robot's recent poses when an aim or collect starts
-            double stillHeading = hiveAim.update(alliance, hiveTarget, pose);
-            movingShot.update(hiveAim.aimPoint(alliance, pose), stillHeading, pose, follower.velocity(),
+            movingShot.update(shooter.aim.aimPoint(alliance, pose), shooter.heading(), pose, follower.velocity(),
                     scoringPosition.lastChance());
-            collect.update(camera.findBalls(), alliance);
+            collect.update(shooter.camera.findBalls(), alliance);
             drive.readDriver(gamepad1);
         }
-        readiness.update(camera, hiveTarget);
-        if (hasLauncherFault() && faultFlashTimer.seconds() > FAULT_FLASH_INTERVAL_SECONDS) {
-            leds.flash(RobotState.LAUNCHER_FAULT, FAULT_FLASH_SECONDS);
-            faultFlashTimer.reset();
-        }
+        readiness.update(shooter.camera, shooter.target());
+        leds.showLauncherFault(shooter.hasFault());
         leds.update();
 
         shotRequested = false;
         rules();
         // After rules(), so a launch queued this loop already has its full target: its readiness is
         // judged against that, not against the idle speed it was queued from.
-        setFlywheels(pose);
+        setFlywheels();
         Scheduler.execute();
         if (mixer != null) mixer.flush();
         if (drawOnField) FieldDrawing.draw(follower);
-        showLightBars();
-
-        if (telemetryM.getShouldUpdateLines()) {
-            showTelemetry();
-        }
+        feedback.update();
     }
 
     /** Shooting RPM when a shot is wanted or likely (queued, firing or aiming), else idleRPM. */
-    private void setFlywheels(Pose pose) {
+    private void setFlywheels() {
         boolean wanted = shotRequested || pollenLaunch.isScheduled() || nectarLaunch.isScheduled()
                 || fireAll.isScheduled() || (aim != null && aim.isScheduled());
         boolean aiming = aim != null && aim.isScheduled();
-        shotPoint = hiveAim.shotPoint(aiming);
         // Only the aim turns the robot to allow for its movement, so with it off the speeds don't either
-        double nectarRpm = aiming ? movingShot.nectarRpm() : nectarRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
-        double pollenRpm = aiming ? movingShot.pollenRpm() : pollenRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
+        double nectarRpm = aiming ? movingShot.nectarRpm() : shooter.rpmFor(shooter.nectar, false);
+        double pollenRpm = aiming ? movingShot.pollenRpm() : shooter.rpmFor(shooter.pollen, false);
         // Never above the shooting RPM, so an idleRPM set too high just means no idling
-        nectarLauncher.runToRPM(wanted ? nectarRpm : Math.min(idleRPM, nectarRpm));
-        pollenLauncher.runToRPM(wanted ? pollenRpm : Math.min(idleRPM, pollenRpm));
+        shooter.nectar.flywheel.runToRPM(wanted ? nectarRpm : Math.min(idleRPM, nectarRpm));
+        shooter.pollen.flywheel.runToRPM(wanted ? pollenRpm : Math.min(idleRPM, pollenRpm));
     }
 
     /** The buttons, and the rules the commands' priorities don't cover. */
@@ -381,20 +320,16 @@ public class CompetitionTeleOp extends OpMode {
         }
     }
 
-    private boolean hasLauncherFault() {
-        return pollenLauncher.getHealth() != Flywheel.Health.OK || nectarLauncher.getHealth() != Flywheel.Health.OK;
-    }
-
     /**
      * Clears each launcher's fault so it runs closed loop again. If the wheel is still jammed, or its
      * encoder still reads nothing, the fault comes back after Flywheel.faultSeconds.
      */
     private void retryFaultedLaunchers() {
-        if (!hasLauncherFault()) return;
-        for (Flywheel launcher : new Flywheel[]{pollenLauncher, nectarLauncher}) {
-            if (launcher.getHealth() != Flywheel.Health.OK) launcher.reset();
+        if (!shooter.hasFault()) return;
+        for (BallLauncher launcher : new BallLauncher[]{shooter.pollen, shooter.nectar}) {
+            if (launcher.hasFault()) launcher.flywheel.reset();
         }
-        feedback(gamepad2, queuedRumbleMs, "Gunner: launcher fault retried");
+        feedback.launcherRetried();
     }
 
     private void toggleLaunch(LaunchCommands.Launch launch) {
@@ -403,7 +338,7 @@ public class CompetitionTeleOp extends OpMode {
         } else {
             Scheduler.schedule(launch);
             shotRequested = true;
-            feedback(gamepad2, queuedRumbleMs, "Gunner: launch queued");
+            feedback.launchQueued();
         }
     }
 
@@ -426,7 +361,7 @@ public class CompetitionTeleOp extends OpMode {
     /** An aim or launch ended: the gunner feels it if someone else cancelled it. */
     private void gunnerCommandEnded(EndCondition end) {
         if (end == EndCondition.INTERRUPTED && !gunnerCancelling) {
-            feedback(gamepad2, cancelledRumbleMs, "Gunner: cancelled");
+            feedback.gunnerCancelled();
         }
     }
 
@@ -443,7 +378,7 @@ public class CompetitionTeleOp extends OpMode {
     /** Nothing needs the floor view: put the camera up, so the flywheels get the tags' distance. */
     private void raiseCameraIfFree() {
         boolean collecting = collectCommand != null && collectCommand.isScheduled();
-        if (!collecting && !cameraDown.isScheduled()) camera.setMode(LimelightCamera.Mode.TAGS);
+        if (!collecting && !cameraDown.isScheduled()) shooter.camera.setMode(LimelightCamera.Mode.TAGS);
     }
 
     private void reZeroHeading() {
@@ -456,7 +391,7 @@ public class CompetitionTeleOp extends OpMode {
             if (!reZeroed && optionsHeld.seconds() >= reZeroHoldSeconds) {
                 drive.resetFieldHeading();
                 reZeroed = true;
-                feedback(gamepad1, queuedRumbleMs, "Driver: field heading re-zeroed");
+                feedback.headingReZeroed();
             }
         }
         optionsWasDown = gamepad1.options;
@@ -467,86 +402,10 @@ public class CompetitionTeleOp extends OpMode {
                 || Math.abs(gamepad1.right_stick_x) > stickCancel;
     }
 
-    private void feedback(Gamepad gamepad, int rumbleMs, String what) {
-        gamepad.rumble(rumbleMs);
-        lastFeedback = what;
-    }
-
-    // Light bars: the gunner's shows the aim and launches, the driver's the collect and intake
-    private boolean wasLocked = false;
-
-    private void showLightBars() {
-        boolean locked = aim != null && aim.isLocked();
-        if (locked && !wasLocked) feedback(gamepad2, lockedRumbleMs, "Gunner: aim locked");
-        wasLocked = locked;
-
-        double[] gunner;
-        if (locked) gunner = new double[]{0, 1, 0};
-        else if (aim != null && aim.isScheduled()) gunner = new double[]{0, 0.4, 1};
-        else if (pollenLaunch.isWaiting() || nectarLaunch.isWaiting() || fireAll.isScheduled()) gunner = new double[]{1, 0.6, 0};
-        else gunner = dim(allianceColour());
-        gunnerLight.show(gunner);
-
-        double[] driver;
-        if (collectCommand != null && collectCommand.isScheduled()) driver = new double[]{0.6, 0, 1};
-        else if (rejectBall.isScheduled()) driver = new double[]{1, 0.3, 0};
-        else if (intakeIn.isScheduled()) driver = new double[]{0, 1, 0.6};
-        else driver = dim(allianceColour());
-        driverLight.show(driver);
-    }
-
-    private double[] allianceColour() {
-        return alliance == Alliance.RED ? new double[]{1, 0, 0} : new double[]{0, 0, 1};
-    }
-
-    private static double[] dim(double[] colour) {
-        return new double[]{colour[0] * 0.3, colour[1] * 0.3, colour[2] * 0.3};
-    }
-
     @Override
     public void stop() {
         Scheduler.reset();
         intake.stow();
-        camera.stop();
-    }
-
-    private void showTelemetry() {
-        status.addTelemetry(telemetryM);
-        if (pollenLauncher.getHealth() != Flywheel.Health.OK) {
-            telemetryM.addLine("Pollen launcher FAULT: " + pollenLauncher.faultMessage() + " (gunner triangle retries)");
-        }
-        if (nectarLauncher.getHealth() != Flywheel.Health.OK) {
-            telemetryM.addLine("Nectar launcher FAULT: " + nectarLauncher.faultMessage() + " (gunner triangle retries)");
-        }
-        telemetryM.addData("Alliance", alliance);
-        telemetryM.addData("Driver", collectCommand != null && collectCommand.isScheduled() ? "COLLECTING"
-                : rejectBall.isScheduled() ? "REJECTING" : intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");
-        telemetryM.addData("Gunner", aim != null && aim.isLocked() ? "AIM LOCKED" : aim != null && aim.isScheduled() ? "AIMING" : "IDLE");
-        if (aim != null && aim.isScheduled()) {
-            double error = Math.toDegrees(Angle.normalizeSigned(movingShot.heading() - follower.pose().heading()));
-            telemetryM.addData("Aim", String.format("%s, %.1f deg off, %.2f rad/s",
-                    hiveAim.isFromVision() ? "camera" : "odometry", error, follower.twist().omega));
-            telemetryM.addData("Moving Shot", !MovingShot.enabled ? "OFF"
-                    : String.format("%.2f m/s, %.0f%% chance, %s", movingShot.speed(), 100 * movingShot.chance(),
-                            movingShot.isReady() ? "ok" : "waiting (slow down, stop or keep steady)"));
-        }
-        telemetryM.addData("Pollen Launch", launchState(pollenLaunch));
-        telemetryM.addData("Nectar Launch", launchState(nectarLaunch));
-        telemetryM.addData("Fire All", fireAll.isScheduled() ? "FIRING (" + fireAll.feeds() + " fed)" : "OFF");
-        telemetryM.addData("Camera", camera.getMode() + (camera.isSettled() ? "" : " (moving)"));
-        telemetryM.addData("Shot Distance", !readiness.isReady() ? "waiting"
-                : hiveTarget != null ? "tags" : shotPoint != null ? "tags seen earlier" : "odometry");
-        telemetryM.addData("Last Feedback", lastFeedback);
-        telemetryM.addData("Shot Position", shotQuality);
-        telemetryM.addData("Tags Seen", hiveTarget != null ? hiveTarget.tagCount : 0);
-        if (collect != null) collect.addTelemetry(telemetryM);
-        if (drive != null) drive.addTelemetry(telemetryM);
-        telemetryM.addData("pollen.ready", pollenLauncher.isReady());
-        telemetryM.addData("nectar.ready", nectarLauncher.isReady());
-        telemetryM.update(telemetry);
-    }
-
-    private static String launchState(LaunchCommands.Launch launch) {
-        return launch.isWaiting() ? "QUEUED" : launch.isScheduled() ? "FIRING" : "IDLE";
+        shooter.camera.stop();
     }
 }

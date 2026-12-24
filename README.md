@@ -26,11 +26,11 @@ Packages under `teamcode/`:
 | `commands` | Ivy commands for driving, launching and robot actions, plus their requirements and priorities |
 | `drive` | `TeleOpDrive` (TeleOp drive controls and heading lock) and `CollectAssist` (auto-collect) |
 | `flywheel` | `Flywheel`, velocity control for a launcher, with fault detection |
-| `gates` | `Gates`, the Pollen and Nectar feed servos |
-| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `AutoHandover` (where the robot stopped after the auto), `SystemStatus`, `Units` |
+| `gates` | `Gates`, the Pollen and Nectar feed gates, each a `Gate` |
+| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `AutoHandover` (where the robot stopped after the auto), `SystemStatus`, `Units`, `FieldPoints` (robot to field positions) |
 | `intake` | `Intake`, the intake motor, the two arm servos (stow / deploy) and pickup detection from the motor's speed (allowing for the battery voltage) |
 | `kiwi` | `Kiwi` drivetrain and its `KiwiConfig` |
-| `launch` | RPM tables, the flight model, scoring positions and shot quality |
+| `launch` | `Shooter` (both launchers, the gates, the camera and the aim, shared by every OpMode that shoots), RPM tables, the flight model, shooting while moving, scoring positions and shot quality |
 | `leds` | `Leds` (REV Blinkin) and `RobotState` |
 | `multilimelight` | Lets the Control Hub use two Limelights at once. Copied unchanged from [LEdgeley/ftc-multi-limelight](https://github.com/LEdgeley/ftc-multi-limelight): change it there and copy it across, so the two stay in sync |
 | `opmodes` | `auto` (the Looping Autos and `TestAuto`) and `teleop` (Competition, test and tuning OpModes) |

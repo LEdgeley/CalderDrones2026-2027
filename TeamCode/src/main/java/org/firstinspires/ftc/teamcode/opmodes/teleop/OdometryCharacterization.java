@@ -5,6 +5,7 @@ import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
+import com.pedropathing.utils.Angle;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
@@ -464,7 +465,7 @@ public class OdometryCharacterization extends OpMode {
     }
 
     private static double wrap(double angle) {
-        return Math.atan2(Math.sin(angle), Math.cos(angle));
+        return Angle.normalizeSigned(angle);
     }
 
     // ---------------- Log file and telemetry ----------------

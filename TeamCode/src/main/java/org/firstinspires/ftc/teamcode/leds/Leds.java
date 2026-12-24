@@ -28,8 +28,13 @@ import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 public class Leds {
     private static final String DEVICE_NAME = HardwareNames.BLINKIN;
 
+    /** While a launcher has a fault, LAUNCHER_FAULT shows this often, for FAULT_SECONDS. */
+    private static final double FAULT_INTERVAL_SECONDS = 2.0;
+    private static final double FAULT_SECONDS = 0.3;
+
     private final RevBlinkinLedDriver blinkin;  // null when the LEDs are disabled
     private final ElapsedTime flashTimer = new ElapsedTime();
+    private final ElapsedTime faultTimer = new ElapsedTime();
 
     private RobotState state = RobotState.READY;
     private RobotState flashState = null;
@@ -53,6 +58,14 @@ public class Leds {
         this.flashState = flashState;
         flashSeconds = seconds;
         flashTimer.reset();
+    }
+
+    /** While fault is true, flashes LAUNCHER_FAULT every so often on top of the state. Call every loop. */
+    public void showLauncherFault(boolean fault) {
+        if (fault && faultTimer.seconds() > FAULT_INTERVAL_SECONDS) {
+            flash(RobotState.LAUNCHER_FAULT, FAULT_SECONDS);
+            faultTimer.reset();
+        }
     }
 
     /** Call every loop. */
