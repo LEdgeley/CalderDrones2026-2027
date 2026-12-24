@@ -27,7 +27,7 @@ Packages under `teamcode/`:
 | `drive` | `TeleOpDrive` (TeleOp drive controls and heading lock) and `CollectAssist` (auto-collect) |
 | `flywheel` | `Flywheel`, velocity control for a launcher, with fault detection |
 | `gates` | `Gates`, the Pollen and Nectar feed servos |
-| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `SystemStatus`, `Units` |
+| `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `AutoHandover` (where the robot stopped after the auto), `SystemStatus`, `Units` |
 | `intake` | `Intake`, the intake motor, the two arm servos (stow / deploy) and pickup detection from the motor's speed |
 | `kiwi` | `Kiwi` drivetrain and its `KiwiConfig` |
 | `launch` | RPM tables, the flight model, scoring positions and shot quality |
@@ -119,7 +119,7 @@ Gamepad 1 is the driver and gamepad 2 the gunner.
 INIT:
 
 - D-pad left / right on either gamepad picks red or blue. If an auto has run since the app started, its alliance is used.
-- The start pose is the one the last auto saved (`MatchState`). If no auto has run, the default pose is used. Triangle on either gamepad switches between the saved pose and the default; telemetry shows how old the saved pose is. With no press the saved pose is used, however old.
+- The start pose is where the robot stopped after the last auto. The auto saves its pose as it ends (`MatchState`), and INIT waits up to 1.5 s for the robot to stop, then reads the Pinpoint, which tracks the coasting between OpModes (`AutoHandover`). If the Pinpoint's pose is more than 36 in from the saved one, the saved one is used. If no auto has run, the default pose is used. Triangle on either gamepad switches between the auto's pose and the default; telemetry shows how old it is. With no press the auto's pose is used, however old.
 - The flywheels idle at `idleRPM` unless a launch, Fire All or aim is active.
 
 ### More Than Driving Test

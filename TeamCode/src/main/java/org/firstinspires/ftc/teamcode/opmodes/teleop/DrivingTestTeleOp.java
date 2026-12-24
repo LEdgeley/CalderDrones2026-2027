@@ -36,7 +36,7 @@ public class DrivingTestTeleOp extends OpMode {
     public void init() {
         bulkCache = new BulkCache(hardwareMap);
         // Where the last auto finished, if one has run since the app started; otherwise startingPose
-        follower = TeleOpDrive.createFollower(hardwareMap, MatchState.poseOr(startingPose), status);
+        follower = TeleOpDrive.createFollower(hardwareMap, MatchState.restingPoseOr(hardwareMap, startingPose), status);
         drive = follower != null ? new TeleOpDrive(follower) : null;
 
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
@@ -49,7 +49,10 @@ public class DrivingTestTeleOp extends OpMode {
 
     @Override
     public void start() {
-        if (drive != null) drive.start();
+        if (drive != null) {
+            follower.update();  // where the robot is now: it may have moved since INIT
+            drive.start();
+        }
     }
 
     @Override

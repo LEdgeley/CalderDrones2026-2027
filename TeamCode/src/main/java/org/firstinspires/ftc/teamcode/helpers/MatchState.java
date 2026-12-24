@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.helpers;
 
 import com.pedropathing.math.Pose;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 
@@ -20,7 +21,10 @@ public class MatchState {
     private MatchState() {
     }
 
-    /** Call at the end of an auto. */
+    /**
+     * Call at the end of an auto. The robot may still be moving, so TeleOps start from
+     * AutoHandover.restingPose(), which finds where it stopped.
+     */
     public static void save(Alliance endAlliance, Pose endPose) {
         alliance = endAlliance;
         pose = endPose;
@@ -32,14 +36,17 @@ public class MatchState {
         return alliance;
     }
 
-    /** Where the last auto finished, or null if none has run. */
+    /** Where the robot was in the last auto's final loop, or null if none has run. */
     public static Pose pose() {
         return pose;
     }
 
-    /** Where the last auto finished, or the fallback (a TeleOp's default pose) if none has run. */
-    public static Pose poseOr(Pose fallback) {
-        return pose != null ? pose : fallback;
+    /**
+     * Where the robot stopped after the last auto, or the fallback (a TeleOp's default pose) if none
+     * has run. Call it in INIT, before the follower is made (see AutoHandover).
+     */
+    public static Pose restingPoseOr(HardwareMap hardwareMap, Pose fallback) {
+        return pose != null ? AutoHandover.restingPose(hardwareMap, pose) : fallback;
     }
 
     /** Seconds since the last save, or NaN if nothing has been saved. */
