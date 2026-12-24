@@ -28,7 +28,7 @@ Packages under `teamcode/`:
 | `flywheel` | `Flywheel`, velocity control for a launcher, with fault detection |
 | `gates` | `Gates`, the Pollen and Nectar feed servos |
 | `helpers` | `HardwareNames` (every robot configuration name), `BulkCache`, `Devices` (safe hardware lookup), `MatchState` (alliance and pose handed from auto to TeleOp), `AutoHandover` (where the robot stopped after the auto), `SystemStatus`, `Units` |
-| `intake` | `Intake`, the intake motor, the two arm servos (stow / deploy) and pickup detection from the motor's speed |
+| `intake` | `Intake`, the intake motor, the two arm servos (stow / deploy) and pickup detection from the motor's speed (allowing for the battery voltage) |
 | `kiwi` | `Kiwi` drivetrain and its `KiwiConfig` |
 | `launch` | RPM tables, the flight model, scoring positions and shot quality |
 | `leds` | `Leds` (REV Blinkin) and `RobotState` |
