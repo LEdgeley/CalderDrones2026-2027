@@ -82,7 +82,7 @@ Each name below must match the robot configuration exactly. They are all defined
 | `IntakeMotor` | DC motor (`DcMotorEx`) with its encoder plugged in | Drives both intake wheels. Direction, powers and the pickup settings in `Intake` are placeholders until tuned on the robot | Motor parts do nothing and no pickup is ever reported |
 | `IntakeServoLeft` | Servo | Left intake arm. Stowed at INIT, deployed only after START (`Intake.leftStowedPosition` / `leftDeployedPosition`, placeholders) | That arm doesn't move |
 | `IntakeServoRight` | Servo | Right intake arm (`Intake.rightStowedPosition` / `rightDeployedPosition`, placeholders) | That arm doesn't move |
-| `limelight` | Limelight 3A (`Limelight3A`) | Vision. Pipeline 0 is AprilTags and pipeline 1 is the floor pipeline | Vision is disabled: no tags are seen, and the flywheels use the default speed |
+| `limelight` | Limelight 3A (`Limelight3A`) | Vision. Pipeline 0 is AprilTags and pipeline 1 is the floor pipeline | Vision is disabled: no tags are seen, and the aim and the flywheels go by odometry |
 | `cameraTilt` | Servo | Swings the Limelight between shooting and intake pitch | Camera stays at the shooting pitch and FLOOR mode is unavailable |
 | `blinkin` | REV Blinkin LED Driver | Plugged into a servo port, and configured as "REV Blinkin LED Driver". The strip length (78 LEDs) is stored on the Blinkin itself | LEDs are disabled and the calls do nothing |
 
@@ -133,7 +133,7 @@ One gamepad. Drive controls are the same as `TeleOpDrive`'s (heading lock, circl
 | Right trigger | Feed a Pollen (only when its flywheel is at speed) |
 | Left trigger | Feed a Nectar (only when its flywheel is at speed) |
 
-The flywheels always run, at the RPM for the camera's distance to the CELL, or at the default speed when no tags are in view. The LEDs show how good the robot's position is for scoring. Which HIVE to aim at (red or blue) is set in Panels.
+The flywheels always run, at the RPM for the camera's distance to the CELL, or for odometry's distance when no tags are in view. The LEDs show how good the robot's position is for scoring. Which HIVE to aim at (red or blue) is set in Panels.
 
 ## Setup
 
@@ -172,7 +172,7 @@ The Limelight needs two pipelines, set up on its web page:
 
 The PC unit tests are in `TeamCode/src/test` and use JUnit 4 and Mockito. They run on the PC, not on the robot.
 
-From Android Studio, run the `testDebugUnitTest` task for the `TeamCode` module from the Gradle tool window, or run a test class from `TeamCode/src/test` directly.
+From Android Studio, run the `testDebugUnitTest` task for the `TeamCode` module from the Gradle tool window, or run a test class from `TeamCode/src/test` directly. GitHub runs them, and builds the app, on every pull request (`.github/workflows/tests.yml`).
 
 From a shell, Gradle needs `JAVA_HOME` set to Android Studio's JBR, and this machine needs `JAVA_TOOL_OPTIONS` as well. In Git Bash:
 

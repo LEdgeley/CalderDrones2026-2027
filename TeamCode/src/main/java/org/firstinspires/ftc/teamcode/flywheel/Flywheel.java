@@ -6,11 +6,11 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.Range;
 import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.teamcode.helpers.Battery;
 import org.firstinspires.ftc.teamcode.helpers.Devices;
 import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
@@ -103,8 +103,6 @@ public class Flywheel {
     private static final double POWER_WRITE_THRESHOLD = 0.002;
     /** Open loop: the power counts as steady while within this of the feedforward power. */
     private static final double SETTLED_POWER_ERROR = 0.02;
-    /** The battery voltage is read at most this often in open loop, as each read takes loop time. */
-    private static final double VOLTAGE_READ_INTERVAL_SECONDS = 0.1;
     /** The hub's velocity is a signed 16-bit count, so it wraps by this many counts per second. */
     private static final double VELOCITY_WRAP = 65536.0;
     /**
@@ -134,10 +132,10 @@ public class Flywheel {
     private int checkStartPosition = 0;
     private double checkSeconds = 0;
     private double checkCounts = 0;
-    private final VoltageSensor voltageSensor;  // null if there's no hub to read it from
+    private final Battery battery;
     private final Controller controller;
     private final LongSupplier clock;  // nanoseconds; injectable so tests don't have to sleep
-    private final Stopwatch loopTimer, readyTimer, faultTimer, jamCheckTimer, settleTimer, voltageTimer;
+    private final Stopwatch loopTimer, readyTimer, faultTimer, jamCheckTimer, settleTimer;
 
     private double countsPerRev = DEFAULT_COUNTS_PER_REV;
     private double kP = DEFAULT_KP;
@@ -161,7 +159,6 @@ public class Flywheel {
     private boolean faultSuspected = false;
     private boolean inReadyWindow = false;  // within tolerance since readyTimer was last reset
     private double readyWindowTarget = 0;   // the target the hold is being timed against
-    private double voltage = Double.NaN;
     private double voltageCompensation = 1.0;  // nominalVoltage / battery voltage
     private double faultCurrent = 0;
 
@@ -204,26 +201,29 @@ public class Flywheel {
     }
 
     public Flywheel(HardwareMap hardwareMap, String motorName, DcMotorSimple.Direction direction) {
-        this(hardwareMap, motorName, direction, System::nanoTime);
+        this(hardwareMap, motorName, direction, System::nanoTime, Battery.of(hardwareMap));
     }
 
     /** For tests: takes the clock (in nanoseconds) the timers run from. */
     Flywheel(HardwareMap hardwareMap, String motorName, DcMotorSimple.Direction direction, LongSupplier clock) {
+        this(hardwareMap, motorName, direction, clock, new Battery(hardwareMap, clock));
+    }
+
+    private Flywheel(HardwareMap hardwareMap, String motorName, DcMotorSimple.Direction direction, LongSupplier clock,
+                     Battery battery) {
+        this.battery = battery;
         this.clock = clock;
         loopTimer = new Stopwatch();
         readyTimer = new Stopwatch();
         faultTimer = new Stopwatch();
         jamCheckTimer = new Stopwatch();
         settleTimer = new Stopwatch();
-        voltageTimer = new Stopwatch();
         this.motorName = motorName;
         motor = Devices.get(hardwareMap, DcMotorEx.class, motorName, m -> {
             m.setDirection(direction);
             m.setZeroPowerBehavior(zeroPowerBehavior);
         });
         encoder = motor;
-        voltageSensor = hardwareMap.voltageSensor.iterator().hasNext()
-                ? hardwareMap.voltageSensor.iterator().next() : null;
 
         // The controllers read this flywheel's gains through suppliers every loop, so the setters
         // take effect immediately without rebuilding the controllers. The feedforward gains are
@@ -430,10 +430,6 @@ public class Flywheel {
         this.kS = kS;
     }
 
-    public double getMaxPowerRate() {
-        return maxPowerRate;
-    }
-
     public void setMaxPowerRate(double maxPowerRate) {
         this.maxPowerRate = maxPowerRate;
     }
@@ -461,14 +457,6 @@ public class Flywheel {
 
     public void setRpmFilterTimeConstant(double rpmFilterTimeConstant) {
         this.rpmFilterTimeConstant = rpmFilterTimeConstant;
-    }
-
-    public double getReadyTolerancePercent() {
-        return readyTolerancePercent;
-    }
-
-    public void setReadyTolerancePercent(double readyTolerancePercent) {
-        this.readyTolerancePercent = readyTolerancePercent;
     }
 
     public double getReadyHoldMs() {
@@ -707,14 +695,10 @@ public class Flywheel {
     /**
      * Sets voltageCompensation to nominalVoltage / battery voltage, so the feedforward gives the
      * same motor voltage whatever the battery: less power on a fresh 13.8 V battery, more as it
-     * sags. The battery isn't in the bulk read, so it's read at most every
-     * VOLTAGE_READ_INTERVAL_SECONDS. With no battery reading, the gains are used as they are.
+     * sags. With no battery reading, the gains are used as they are.
      */
     private void updateVoltageCompensation() {
-        if (voltageSensor != null && (Double.isNaN(voltage) || voltageTimer.seconds() > VOLTAGE_READ_INTERVAL_SECONDS)) {
-            voltage = voltageSensor.getVoltage();
-            voltageTimer.reset();
-        }
+        double voltage = battery.volts();
         voltageCompensation = voltage > 1 ? nominalVoltage / voltage : 1.0;
     }
 }

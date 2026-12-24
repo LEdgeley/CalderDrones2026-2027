@@ -6,8 +6,8 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.hardware.VoltageSensor;
 
+import org.firstinspires.ftc.teamcode.helpers.Battery;
 import org.firstinspires.ftc.teamcode.helpers.Devices;
 import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
 
@@ -38,7 +38,7 @@ import java.util.function.DoubleSupplier;
  * The motor also slows down and speeds up with the battery. The battery sags while the robot drives
  * and recovers as it brakes for a ball, just when the ball slows the wheels, which would hide part of
  * the dip. So the speeds compared are corrected to what they'd be on a 12 V battery
- * (speed x 12 / battery voltage). The voltage is only read every 100 ms, as each read takes loop time.
+ * (speed x 12 / battery voltage).
  * ALL THE PICKUP NUMBERS ARE GUESSES and need tuning on the robot: watch "Intake RPM" and
  * "Intake Baseline RPM" on telemetry as a ball goes in, and set pickupDropPercent between the dip
  * you see with a ball and the wobble you see without one.
@@ -90,13 +90,11 @@ public class Intake {
 
     /** Speeds are corrected to this battery voltage. */
     private static final double NOMINAL_VOLTAGE = 12.0;
-    /** The battery voltage is read at most this often, as each read takes loop time. */
-    private static final double VOLTAGE_READ_INTERVAL_SECONDS = 0.1;
 
     private final DcMotorEx motor;          // null when missing
     private final Servo leftServo;          // null when missing
     private final Servo rightServo;         // null when missing
-    private final VoltageSensor voltageSensor;  // null if there's no hub to read it from
+    private final Battery battery;
     private final DoubleSupplier clock;     // seconds; tests use a fake clock
 
     private State state = State.STOWED;
@@ -108,17 +106,20 @@ public class Intake {
     private double dipStartedAt = 0;        // clock time the current dip began
     private boolean dipping = false;
     private boolean pickedUp = false;
-    private double voltage = Double.NaN;    // NaN until the first reading
-    private double voltageReadAt = 0;       // clock time of the last battery reading
     private double rpm = 0;                 // corrected for the battery, like baselineRpm
     private double baselineRpm = Double.NaN;  // NaN until the first reading after startup
 
     public Intake(HardwareMap hardwareMap) {
-        this(hardwareMap, () -> System.nanoTime() * 1e-9);
+        this(hardwareMap, () -> System.nanoTime() * 1e-9, Battery.of(hardwareMap));
     }
 
     /** For tests: takes the clock, in seconds. */
     Intake(HardwareMap hardwareMap, DoubleSupplier clock) {
+        this(hardwareMap, clock, new Battery(hardwareMap, () -> Math.round(clock.getAsDouble() * 1e9)));
+    }
+
+    private Intake(HardwareMap hardwareMap, DoubleSupplier clock, Battery battery) {
+        this.battery = battery;
         this.clock = clock;
         motor = Devices.get(hardwareMap, DcMotorEx.class, HardwareNames.INTAKE_MOTOR, m -> {
             m.setDirection(direction);
@@ -131,8 +132,6 @@ public class Intake {
                 s -> s.setPosition(leftStowedPosition));
         rightServo = Devices.get(hardwareMap, Servo.class, HardwareNames.INTAKE_SERVO_RIGHT,
                 s -> s.setPosition(rightStowedPosition));
-        voltageSensor = hardwareMap.voltageSensor.iterator().hasNext()
-                ? hardwareMap.voltageSensor.iterator().next() : null;
     }
 
     /** Names of missing intake devices in quotes, or "" if all three were found. */
@@ -202,7 +201,7 @@ public class Intake {
         double now = clock.getAsDouble();
         double dt = now - lastUpdateAt;
         lastUpdateAt = now;
-        rpm = motor.getVelocity() / countsPerRev * 60.0 * voltageCorrection(now);
+        rpm = motor.getVelocity() / countsPerRev * 60.0 * voltageCorrection();
         if ((now - deployedAt) * 1000 < startupIgnoreMs) return;
 
         // The first reading after startup becomes the baseline
@@ -245,12 +244,8 @@ public class Intake {
      * What to multiply a speed by to get the speed on a NOMINAL_VOLTAGE battery, as the motor's
      * free-running speed goes up and down with the voltage. 1 with no battery reading.
      */
-    private double voltageCorrection(double now) {
-        if (voltageSensor != null
-                && (Double.isNaN(voltage) || now - voltageReadAt >= VOLTAGE_READ_INTERVAL_SECONDS)) {
-            voltage = voltageSensor.getVoltage();
-            voltageReadAt = now;
-        }
+    private double voltageCorrection() {
+        double voltage = battery.volts();
         return voltage > 1 ? NOMINAL_VOLTAGE / voltage : 1.0;
     }
 

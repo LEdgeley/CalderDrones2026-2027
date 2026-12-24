@@ -105,10 +105,6 @@ public class LimelightCamera {
         return Devices.missing(limelight, deviceName);
     }
 
-    public Alliance getAlliance() {
-        return alliance;
-    }
-
     public void setAlliance(Alliance alliance) {
         this.alliance = alliance;
     }
@@ -178,14 +174,13 @@ public class LimelightCamera {
         for (int i = 0; i < count && 1 + 4 * i + 3 < out.length; i++) {
             FloorBall.Kind kind = FloorBall.Kind.fromCode((int) out[1 + 4 * i]);
             if (kind == null) continue;
-            double px = out[2 + 4 * i], py = out[3 + 4 * i], radiusPx = out[4 + 4 * i];
+            double px = out[2 + 4 * i], py = out[3 + 4 * i];
             // Direction of the ray through the ball's centre, in camera space, then in the robot frame
             double[] d = rotateToRobot((px - imageWidth / 2.0) / fx, (py - imageHeight / 2.0) / fy, 1.0, intakePitch);
             double radius = kind.diameter / 2;
             if (d[2] >= -1e-6) continue;  // at or above the horizon: not on the floor
             double t = (radius - cameraUp) / d[2];
-            boolean atBottomEdge = py + radiusPx >= imageHeight - 2;
-            balls.add(new FloorBall(kind, cameraForward + t * d[0], cameraLeft + t * d[1], atBottomEdge,
+            balls.add(new FloorBall(kind, cameraForward + t * d[0], cameraLeft + t * d[1],
                     frame, frameCaptureNanos));
         }
         return balls;

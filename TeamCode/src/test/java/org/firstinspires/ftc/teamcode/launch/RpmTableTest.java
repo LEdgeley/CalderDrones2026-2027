@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.launch;
 
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -63,5 +65,21 @@ public class RpmTableTest {
         double rpm = table.rpmFor(aim.shotPoint(true), seen, Alliance.RED, now);
         assertEquals(rpmAhead(1.3), rpm, 1e-6);
         assertTrue(rpmAhead(1.5) - rpm > 50);  // what the camera's own distance would have asked for
+    }
+
+    @Test
+    public void theTableIsKeptUntilTheFlightModelChanges() {
+        double drag = LaunchModel.dragCoefficient;
+        RpmTable first = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
+        assertSame(first, RpmTable.forLauncher(LaunchModel.Launcher.POLLEN));
+        assertNotSame(first, RpmTable.forLauncher(LaunchModel.Launcher.NECTAR));
+        try {
+            LaunchModel.dragCoefficient = drag * 1.2;
+            RpmTable draggier = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
+            assertTrue(draggier.rpmAt(1.5) > first.rpmAt(1.5) + 5);
+        } finally {
+            LaunchModel.dragCoefficient = drag;
+        }
+        assertEquals(first.rpmAt(1.5), RpmTable.forLauncher(LaunchModel.Launcher.POLLEN).rpmAt(1.5), 0);
     }
 }
