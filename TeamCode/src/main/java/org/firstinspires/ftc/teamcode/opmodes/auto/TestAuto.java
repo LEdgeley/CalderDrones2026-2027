@@ -100,6 +100,10 @@ public class TestAuto extends LinearOpMode {
         telemetry.update();
 
         waitForStart();
+        if (isStopRequested()) {  // cancelled in INIT: nothing ran, so there's nothing to hand to TeleOp
+            camera.stop();
+            return;
+        }
         bulkCache.clear();
         pollenLauncher.reset();
         schedule(autoRoutine());

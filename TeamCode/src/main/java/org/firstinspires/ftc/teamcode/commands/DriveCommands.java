@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.vision.HiveAim;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 
@@ -59,22 +60,29 @@ public final class DriveCommands {
         private final Follower follower;
         private final HiveAim hiveAim;
         private final DoubleSupplier aimHeading;
+        private final BooleanSupplier odometryAllowed;
         private final LimelightCamera camera;
         private final Consumer<EndCondition> onEnd;
         private boolean locked;
 
+        /**
+         * odometryAllowed says whether to lock on odometry's heading if the camera hasn't given one:
+         * true once it has had its chance to see the tags (ShotReadiness.hasGivenUpOnTags()). Without
+         * it, launches would wait for a lock that never comes when the camera has failed.
+         */
         public Aim(TeleOpDrive drive, DriveMixer mixer, Follower follower, HiveAim hiveAim, DoubleSupplier aimHeading,
-                   LimelightCamera camera, Consumer<EndCondition> onEnd) {
+                   BooleanSupplier odometryAllowed, LimelightCamera camera, Consumer<EndCondition> onEnd) {
             this.drive = drive;
             this.mixer = mixer;
             this.follower = follower;
             this.hiveAim = hiveAim;
             this.aimHeading = aimHeading;
+            this.odometryAllowed = odometryAllowed;
             this.camera = camera;
             this.onEnd = onEnd;
         }
 
-        /** Within HiveAim's lock tolerance, settled, with a heading from the camera. */
+        /** Within HiveAim's lock tolerance and settled, on the camera's heading (or odometry's if that's allowed). */
         public boolean isLocked() {
             return isScheduled() && locked;
         }
@@ -121,7 +129,8 @@ public final class DriveCommands {
             double target = aimHeading.getAsDouble();
             mixer.setTurn(drive.aimTurn(target));
             double error = Angle.normalizeSigned(target - follower.pose().heading());
-            locked = hiveAim.isFromVision() && HiveAim.isLocked(error, follower.twist().omega);
+            locked = (hiveAim.isFromVision() || odometryAllowed.getAsBoolean())
+                    && HiveAim.isLocked(error, follower.twist().omega);
         }
 
         @Override

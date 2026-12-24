@@ -55,7 +55,9 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  *   D-pad up / down  Camera to shooting / collecting
  *   Triangle         Retry a launcher with a fault (jammed, or its encoder reading nothing)
  * Launches (R2 / L2 / R1) also wait for the aim to lock while auto-aim is on; with it off the
- * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect.
+ * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect. If the
+ * camera sees no tags for ShotReadiness.tagWaitSeconds (or has failed), the aim and the flywheels
+ * go by odometry instead.
  * During INIT, d-pad left / right on either pad picks red / blue (the last auto's alliance if one ran).
  * Triangle on either pad switches between the last auto's finishing pose and the default starting
  * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used,
@@ -206,7 +208,8 @@ public class CompetitionTeleOp extends OpMode {
         if (drive != null) {
             manualTranslation = DriveCommands.manualTranslation(drive, mixer);
             headingLock = DriveCommands.headingLock(drive, mixer);
-            aim = new DriveCommands.Aim(drive, mixer, follower, hiveAim, () -> aimHeading, camera, this::gunnerCommandEnded);
+            aim = new DriveCommands.Aim(drive, mixer, follower, hiveAim, () -> aimHeading,
+                    readiness::hasGivenUpOnTags, camera, this::gunnerCommandEnded);
         }
         if (collect != null) {
             collectCommand = RobotCommands.collect(collect, end -> feedback(gamepad1, collectOverRumbleMs, "Driver: collect over"));
