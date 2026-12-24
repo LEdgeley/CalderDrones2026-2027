@@ -41,6 +41,18 @@ public class RpmTable {
     }
 
     /**
+     * RPM for the field point the aim is on (HiveAim.shotPoint()), from where this launcher's axle is
+     * now. Without one (null), as rpmFor(target, alliance, pose).
+     *
+     * @param point {x, y} in Pedro field inches, or null
+     */
+    public double rpmFor(double[] point, HiveTarget target, Alliance alliance, Pose pose) {
+        if (point == null || pose == null) return rpmFor(target, alliance, pose);
+        double[] axle = axleOnField(pose);
+        return rpmAt(distanceMetres(axle, point));
+    }
+
+    /**
      * RPM for our HIVE: for the camera's target if it has one, otherwise for odometry's distance from
      * this launcher's axle to our nearest CELL (HiveCells), as HiveAim falls back to odometry for the
      * heading. A fixed default speed instead, shots before the camera saw tags went about 0.5 m/s too
@@ -52,11 +64,21 @@ public class RpmTable {
     public double rpmFor(HiveTarget target, Alliance alliance, Pose pose) {
         if (target != null) return rpmFor(target);
         if (pose == null) return LaunchModel.rpmForSpeed(DEFAULT_LAUNCH_SPEED_MPS);
+        double[] axle = axleOnField(pose);
+        return rpmAt(distanceMetres(axle, HiveCells.nearestCell(alliance, axle[0], axle[1])));
+    }
+
+    /** {x, y} of this launcher's axle on the field, in inches. */
+    private double[] axleOnField(Pose pose) {
         double cos = Math.cos(pose.heading()), sin = Math.sin(pose.heading());
-        double axleX = pose.x() + Units.metresToInches(launcher.axleForward * cos - launcher.axleLeft * sin);
-        double axleY = pose.y() + Units.metresToInches(launcher.axleForward * sin + launcher.axleLeft * cos);
-        double[] cell = HiveCells.nearestCell(alliance, axleX, axleY);
-        return rpmAt(Units.inchesToMetres(Math.hypot(cell[0] - axleX, cell[1] - axleY)));
+        return new double[] {
+                pose.x() + Units.metresToInches(launcher.axleForward * cos - launcher.axleLeft * sin),
+                pose.y() + Units.metresToInches(launcher.axleForward * sin + launcher.axleLeft * cos)};
+    }
+
+    /** Metres between two field points given in inches. */
+    private static double distanceMetres(double[] a, double[] b) {
+        return Units.inchesToMetres(Math.hypot(b[0] - a[0], b[1] - a[1]));
     }
 
     /** RPM to hit a target the camera sees, from this launcher's axle. */

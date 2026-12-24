@@ -139,10 +139,6 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         camera.setAlliance(alliance);
         hiveTarget = camera.findTarget();
 
-        // Flywheel speeds from the distance to the CELL, or the default speed when no tags are in view
-        Pose pose = follower != null ? follower.pose() : null;
-        nectarLauncher.runToRPM(nectarRpmTable.rpmFor(hiveTarget, alliance, pose));
-        pollenLauncher.runToRPM(pollenRpmTable.rpmFor(hiveTarget, alliance, pose));
         gates.update();
 
         // How good this spot is for scoring both balls, shown on the LEDs (needs odometry)
@@ -157,16 +153,6 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
             faultFlashTimer.reset();
         }
         leds.update();
-
-        // Only open a gate when its flywheel is at speed; presses while it isn't are ignored
-        if (gamepad1.rightTriggerWasPressed() && pollenLauncher.isReady()) {
-            gates.feedPollen();
-            pollenLauncher.shotFired();
-        }
-        if (gamepad1.leftTriggerWasPressed() && nectarLauncher.isReady()) {
-            gates.feedNectar();
-            nectarLauncher.shotFired();
-        }
 
         // Triangle deploys or stows the intake by hand. During a collect (or the moment it runs the intake on
         // after one) it first cancels the collect, which puts the intake back as the collect found it.
@@ -209,6 +195,23 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
         double aimHeading = follower != null ? hiveAim.update(alliance, hiveTarget, follower.pose()) : 0.0;
         if (drive != null && !collecting) {
             drive.update(gamepad1, () -> aimHeading);
+        }
+
+        // Flywheel speeds from the distance to the CELL: the camera's, or odometry's without it. After
+        // the aim is updated, as both go by the same point.
+        Pose pose = follower != null ? follower.pose() : null;
+        double[] shotPoint = hiveAim.shotPoint(drive != null && drive.isAiming());
+        nectarLauncher.runToRPM(nectarRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose));
+        pollenLauncher.runToRPM(pollenRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose));
+
+        // Only open a gate when its flywheel is at speed; presses while it isn't are ignored
+        if (gamepad1.rightTriggerWasPressed() && pollenLauncher.isReady()) {
+            gates.feedPollen();
+            pollenLauncher.shotFired();
+        }
+        if (gamepad1.leftTriggerWasPressed() && nectarLauncher.isReady()) {
+            gates.feedNectar();
+            nectarLauncher.shotFired();
         }
         wasCollecting = collecting;
         if (drawOnField) FieldDrawing.draw(follower);

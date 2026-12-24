@@ -113,12 +113,13 @@ public class TestAuto extends LinearOpMode {
 
             camera.setAlliance(alliance);
             hiveTarget = camera.findTarget();
-            pollenLauncher.runToRPM(pollenRpmTable.rpmFor(hiveTarget, alliance, follower.pose()));
             gates.update();
 
             follower.update();
-            Scheduler.execute();
             updateAim();
+            // After the aim is updated, as the flywheel's speed and the heading go by the same point
+            pollenLauncher.runToRPM(pollenRpmTable.rpmFor(hiveAim.shotPoint(aiming), hiveTarget, alliance, follower.pose()));
+            Scheduler.execute();
             if (drawOnField) FieldDrawing.draw(follower);
 
             telemetry.addData("x", follower.pose().x());

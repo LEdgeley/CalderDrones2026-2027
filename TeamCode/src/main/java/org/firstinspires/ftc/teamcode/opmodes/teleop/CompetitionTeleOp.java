@@ -121,6 +121,8 @@ public class CompetitionTeleOp extends OpMode {
     private HiveTarget hiveTarget;
     private final HiveAim hiveAim = new HiveAim();
     private double aimHeading;
+    /** The field point the flywheels' speed is for, or null when it's odometry's nearest CELL. */
+    private double[] shotPoint;
     private final ShotReadiness readiness = new ShotReadiness();
 
     private Intake intake;
@@ -304,8 +306,9 @@ public class CompetitionTeleOp extends OpMode {
     private void setFlywheels(Pose pose) {
         boolean wanted = shotRequested || pollenLaunch.isScheduled() || nectarLaunch.isScheduled()
                 || fireAll.isScheduled() || (aim != null && aim.isScheduled());
-        double nectarRpm = nectarRpmTable.rpmFor(hiveTarget, alliance, pose);
-        double pollenRpm = pollenRpmTable.rpmFor(hiveTarget, alliance, pose);
+        shotPoint = hiveAim.shotPoint(aim != null && aim.isScheduled());
+        double nectarRpm = nectarRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
+        double pollenRpm = pollenRpmTable.rpmFor(shotPoint, hiveTarget, alliance, pose);
         // Never above the shooting RPM, so an idleRPM set too high just means no idling
         nectarLauncher.runToRPM(wanted ? nectarRpm : Math.min(idleRPM, nectarRpm));
         pollenLauncher.runToRPM(wanted ? pollenRpm : Math.min(idleRPM, pollenRpm));
@@ -521,7 +524,8 @@ public class CompetitionTeleOp extends OpMode {
         telemetryM.addData("Nectar Launch", launchState(nectarLaunch));
         telemetryM.addData("Fire All", fireAll.isScheduled() ? "FIRING (" + fireAll.feeds() + " fed)" : "OFF");
         telemetryM.addData("Camera", camera.getMode() + (camera.isSettled() ? "" : " (moving)"));
-        telemetryM.addData("Shot Distance", !readiness.isReady() ? "waiting" : readiness.fromTags() ? "tags" : "odometry");
+        telemetryM.addData("Shot Distance", !readiness.isReady() ? "waiting"
+                : hiveTarget != null ? "tags" : shotPoint != null ? "tags seen earlier" : "odometry");
         telemetryM.addData("Last Feedback", lastFeedback);
         telemetryM.addData("Shot Position", shotQuality);
         telemetryM.addData("Tags Seen", hiveTarget != null ? hiveTarget.tagCount : 0);
