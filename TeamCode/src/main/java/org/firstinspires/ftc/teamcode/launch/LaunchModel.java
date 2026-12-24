@@ -98,6 +98,15 @@ public class LaunchModel {
      * LimelightCamera's target point at faceHeight?
      */
     public static boolean scores(Launcher launcher, double rpm, double axleDistance, double faceHeight) {
+        return !Double.isNaN(carrySeconds(launcher, rpm, axleDistance, faceHeight));
+    }
+
+    /**
+     * How far the robot's own velocity carries the ball by the time it's in the CELL, in metres for
+     * each m/s: the flight time, less about 5-10% as drag slows the drift. NaN if the shot doesn't
+     * score. Arguments as scores().
+     */
+    public static double carrySeconds(Launcher launcher, double rpm, double axleDistance, double faceHeight) {
         double radius = launcher.ballDiameter / 2.0;
         double area = Math.PI * radius * radius;
         double kDrag = 0.5 * RHO * dragCoefficient * area / launcher.ballMass;
@@ -121,6 +130,8 @@ public class LaunchModel {
         double vs = speed0 * Math.cos(angle);
         double vy = speed0 * Math.sin(angle);
 
+        double drift = 1.0, carry = 0.0;  // a small sideways velocity (as a fraction of what it left with), and how far it goes
+
         int state = 0;  // 0: outside, 1: through the front face, 2: scored
         int steps = (int) (MAX_TIME / DT);
         for (int i = 0; i < steps; i++) {
@@ -130,6 +141,8 @@ public class LaunchModel {
             double ay = -G - kDrag * speed * vy - kLift * speed * vs;
             vs += as * DT;
             vy += ay * DT;
+            drift -= kDrag * speed * drift * DT;
+            carry += drift * DT;
             double sNew = s + vs * DT;
             double yNew = y + vy * DT;
 
@@ -149,28 +162,35 @@ public class LaunchModel {
                 double bb = (sNew - backS) * nS + (yNew - backY) * nY;
                 if (ba > 0 && bb <= 0) {
                     double f = ba / (ba - bb);
-                    return fits(s + (sNew - s) * f, y + (yNew - y) * f, vs, vy, centreS, centreY, nS, nY, wS, wY, radius);
+                    boolean in = fits(s + (sNew - s) * f, y + (yNew - y) * f, vs, vy, centreS, centreY, nS, nY, wS, wY, radius);
+                    return in ? carry : Double.NaN;
                 }
             }
 
             s = sNew;
             y = yNew;
-            if (y < radius || s > centreS + 1.0) return false;
+            if (y < radius || s > centreS + 1.0) return Double.NaN;
         }
-        return false;
+        return Double.NaN;
     }
 
     /** Is the whole ball inside the opening outline as its centre crosses a face at (s, y)? */
     private static boolean fits(double s, double y, double vs, double vy, double centreS, double centreY,
                                 double nS, double nY, double wS, double wY, double radius) {
-        double u = 0.0;  // crossing on the opening's centre line
-        double w = (s - centreS) * wS + (y - centreY) * wY;
-        double speed = Math.hypot(vs, vy);
-        double cosIncidence = Math.abs((vs * nS + vy * nY) / speed);
+        // Crossing on the opening's centre line
+        return fits(0.0, (s - centreS) * wS + (y - centreY) * wY, 0.0, vs * wS + vy * wY, vs * nS + vy * nY, radius);
+    }
+
+    /**
+     * Is the whole ball inside the opening outline as its centre crosses the face at (u, w), right and up
+     * the face from the opening's centre, with velocity (vu, vw, vn), vn along the face's normal?
+     */
+    static boolean fits(double u, double w, double vu, double vw, double vn, double radius) {
+        double inFace = Math.hypot(vu, vw);
+        double cosIncidence = Math.abs(vn / Math.hypot(inFace, vn));
         if (cosIncidence < 1e-3) return false;
         // Direction of travel projected onto the face, and the perpendicular in the face
-        double e2u = 0.0, e2w = Math.signum((vs * wS + vy * wY) / speed);
-        if (e2w == 0) e2w = 1.0;
+        double e2u = inFace > 0 ? vu / inFace : 0.0, e2w = inFace > 0 ? vw / inFace : 1.0;
         double e1u = -e2w, e1w = e2u;
         double a1 = radius;
         double a2 = radius / cosIncidence;

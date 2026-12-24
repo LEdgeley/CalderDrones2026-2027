@@ -38,6 +38,7 @@ public class HiveAim {
 
     private final PoseHistory history = new PoseHistory();
     private boolean fromVision = false;
+    private boolean inView = false;
     private long frame = -1;
     /** The remembered target, in Pedro field inches. Only meaningful while fromVision is true. */
     private double targetX, targetY;
@@ -62,6 +63,7 @@ public class HiveAim {
     /** As update(), with the time the pose is recorded at given, so tests can control it. */
     double update(Alliance alliance, HiveTarget target, Pose pose, long nowNanos) {
         history.record(nowNanos, pose);
+        inView = target != null;
         if (target != null && target.frame != frame) {
             Pose then = history.at(target.captureNanos);
             double cos = Math.cos(then.heading()), sin = Math.sin(then.heading());
@@ -77,6 +79,22 @@ public class HiveAim {
             heading = HiveCells.headingToNearestCell(alliance, pose.x(), pose.y());
         }
         return heading;
+    }
+
+    /**
+     * The field point {x, y} (inches) to set the flywheels' speed for, or null to go by odometry's
+     * nearest CELL. It's the point the heading is aimed at, so both allow for how far the robot has
+     * moved since the camera's image, and while aiming both keep to it when the tags drop out. With
+     * the aim off the driver may have turned to our other CELL, so the point only counts while its
+     * tags are in view.
+     */
+    public double[] shotPoint(boolean aiming) {
+        return fromVision && (aiming || inView) ? new double[] {targetX, targetY} : null;
+    }
+
+    /** The field point {x, y} (inches) the aim is on: the camera's, or our nearest CELL before it has seen tags. */
+    public double[] aimPoint(Alliance alliance, Pose pose) {
+        return fromVision ? new double[] {targetX, targetY} : HiveCells.nearestCell(alliance, pose.x(), pose.y());
     }
 
     /** Whether a heading error (radians) and turn rate (rad/s) count as locked on. */
