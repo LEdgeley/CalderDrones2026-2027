@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.teamcode.helpers.Devices;
 import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
@@ -34,6 +35,10 @@ import java.util.function.DoubleSupplier;
  * pickupDropPercent below it for pickupHoldMs. The first startupIgnoreMs after deploying are
  * ignored while the motor speeds up. The speed comes from the motor's encoder, which is part of
  * the bulk read, so this doesn't slow the loop down.
+ * The motor also slows down and speeds up with the battery. The battery sags while the robot drives
+ * and recovers as it brakes for a ball, just when the ball slows the wheels, which would hide part of
+ * the dip. So the speeds compared are corrected to what they'd be on a 12 V battery
+ * (speed x 12 / battery voltage). The voltage is only read every 100 ms, as each read takes loop time.
  * ALL THE PICKUP NUMBERS ARE GUESSES and need tuning on the robot: watch "Intake RPM" and
  * "Intake Baseline RPM" on telemetry as a ball goes in, and set pickupDropPercent between the dip
  * you see with a ball and the wobble you see without one.
@@ -83,9 +88,15 @@ public class Intake {
     /** How quickly the baseline follows the free-running speed, in seconds. Bigger is slower. */
     public static double baselineTimeConstantSeconds = 0.3;
 
+    /** Speeds are corrected to this battery voltage. */
+    private static final double NOMINAL_VOLTAGE = 12.0;
+    /** The battery voltage is read at most this often, as each read takes loop time. */
+    private static final double VOLTAGE_READ_INTERVAL_SECONDS = 0.1;
+
     private final DcMotorEx motor;          // null when missing
     private final Servo leftServo;          // null when missing
     private final Servo rightServo;         // null when missing
+    private final VoltageSensor voltageSensor;  // null if there's no hub to read it from
     private final DoubleSupplier clock;     // seconds; tests use a fake clock
 
     private State state = State.STOWED;
@@ -97,7 +108,9 @@ public class Intake {
     private double dipStartedAt = 0;        // clock time the current dip began
     private boolean dipping = false;
     private boolean pickedUp = false;
-    private double rpm = 0;
+    private double voltage = Double.NaN;    // NaN until the first reading
+    private double voltageReadAt = 0;       // clock time of the last battery reading
+    private double rpm = 0;                 // corrected for the battery, like baselineRpm
     private double baselineRpm = Double.NaN;  // NaN until the first reading after startup
 
     public Intake(HardwareMap hardwareMap) {
@@ -118,6 +131,8 @@ public class Intake {
                 s -> s.setPosition(leftStowedPosition));
         rightServo = Devices.get(hardwareMap, Servo.class, HardwareNames.INTAKE_SERVO_RIGHT,
                 s -> s.setPosition(rightStowedPosition));
+        voltageSensor = hardwareMap.voltageSensor.iterator().hasNext()
+                ? hardwareMap.voltageSensor.iterator().next() : null;
     }
 
     /** Names of missing intake devices in quotes, or "" if all three were found. */
@@ -187,7 +202,7 @@ public class Intake {
         double now = clock.getAsDouble();
         double dt = now - lastUpdateAt;
         lastUpdateAt = now;
-        rpm = motor.getVelocity() / countsPerRev * 60.0;
+        rpm = motor.getVelocity() / countsPerRev * 60.0 * voltageCorrection(now);
         if ((now - deployedAt) * 1000 < startupIgnoreMs) return;
 
         // The first reading after startup becomes the baseline
@@ -216,14 +231,27 @@ public class Intake {
         return pickedUp;
     }
 
-    /** The motor's speed at the last update(). */
+    /** The motor's speed at the last update(), corrected to a 12 V battery. */
     public double getRpm() {
         return rpm;
     }
 
-    /** The free-running speed the pickup test compares against (NaN just after deploying). */
+    /** The free-running speed the pickup test compares against, corrected the same way (NaN just after deploying). */
     public double getBaselineRpm() {
         return baselineRpm;
+    }
+
+    /**
+     * What to multiply a speed by to get the speed on a NOMINAL_VOLTAGE battery, as the motor's
+     * free-running speed goes up and down with the voltage. 1 with no battery reading.
+     */
+    private double voltageCorrection(double now) {
+        if (voltageSensor != null
+                && (Double.isNaN(voltage) || now - voltageReadAt >= VOLTAGE_READ_INTERVAL_SECONDS)) {
+            voltage = voltageSensor.getVoltage();
+            voltageReadAt = now;
+        }
+        return voltage > 1 ? NOMINAL_VOLTAGE / voltage : 1.0;
     }
 
     private void setArms(boolean deployed) {

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.intake;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -12,10 +13,14 @@ import static org.mockito.Mockito.when;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * The intake's stow / deploy / reject rules and its pickup detection, with mocked hardware and a
@@ -26,11 +31,12 @@ public class IntakeTest {
     private double[] saved;
     private DcMotorEx motor;
     private Servo left, right;
+    private VoltageSensor battery;
     private Intake intake;
     private final double[] now = {0.0};
 
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
         saved = new double[]{Intake.leftStowedPosition, Intake.leftDeployedPosition,
                 Intake.rightStowedPosition, Intake.rightDeployedPosition, Intake.inPower,
                 Intake.rejectPower, Intake.countsPerRev, Intake.pickupDropPercent,
@@ -50,7 +56,9 @@ public class IntakeTest {
         motor = mock(DcMotorEx.class);
         left = mock(Servo.class);
         right = mock(Servo.class);
-        HardwareMap map = mock(HardwareMap.class);
+        battery = mock(VoltageSensor.class);
+        when(battery.getVoltage()).thenReturn(12.0);
+        HardwareMap map = hardwareMapWith(Collections.singletonList(battery));
         when(map.get(DcMotorEx.class, "IntakeMotor")).thenReturn(motor);
         when(map.get(Servo.class, "IntakeServoLeft")).thenReturn(left);
         when(map.get(Servo.class, "IntakeServoRight")).thenReturn(right);
@@ -70,6 +78,24 @@ public class IntakeTest {
         Intake.pickupHoldMs = saved[8];
         Intake.startupIgnoreMs = saved[9];
         Intake.baselineTimeConstantSeconds = saved[10];
+    }
+
+    /** A hardware map with these battery sensors and nothing else. */
+    private static HardwareMap hardwareMapWith(List<VoltageSensor> batteries) throws Exception {
+        HardwareMap map = mock(HardwareMap.class);
+        @SuppressWarnings("unchecked")
+        HardwareMap.DeviceMapping<VoltageSensor> sensors = mock(HardwareMap.DeviceMapping.class);
+        when(sensors.iterator()).thenAnswer(i -> batteries.iterator());
+        java.lang.reflect.Field field = HardwareMap.class.getField("voltageSensor");
+        field.setAccessible(true);
+        field.set(map, sensors);
+        return map;
+    }
+
+    /** As step(), with the battery at this voltage. */
+    private void step(double seconds, double rpm, double volts) {
+        when(battery.getVoltage()).thenReturn(volts);
+        step(seconds, rpm);
     }
 
     /** Move the clock on and run update() with the motor at this RPM. */
@@ -156,6 +182,62 @@ public class IntakeTest {
     }
 
     @Test
+    public void aBatteryRecoveringAsTheBallGoesInDoesNotHideThePickup() {
+        // From the simulator's log of an auto-collect, every 50 ms: the rollers' speed (mm/s, which does
+        // for an RPM here) and the battery, which recovers as the robot slows onto the ball
+        double[] speeds = {1650, 1680, 1700, 1710, 1730, 1740, 1750, 1760, 1620, 1490, 1420, 1380, 1630};
+        double[] volts = {11.24, 11.37, 11.44, 11.51, 11.59, 11.63, 11.72, 11.78, 12.74, 12.61, 12.62, 12.61, 12.75};
+        int ballAt = 8;  // the first reading with the ball on the rollers
+        intake.allowDeploy();
+        intake.deploy();
+        step(0.30, speeds[0], volts[0]);
+        for (int i = 1; i < speeds.length; i++) {
+            step(0.025, (speeds[i - 1] + speeds[i]) / 2, (volts[i - 1] + volts[i]) / 2);
+            step(0.025, speeds[i], volts[i]);
+            if (i < ballAt) assertFalse(intake.hasPickedUp());
+        }
+        assertTrue(intake.hasPickedUp());
+    }
+
+    @Test
+    public void theMotorSlowingWithTheBatteryIsNotAPickup() {
+        intake.allowDeploy();
+        intake.deploy();
+        step(0.35, 325, 13);
+        for (int i = 0; i < 10; i++) step(0.02, 325, 13);
+        // The robot sets off: the battery sags, and over the next 0.3 s or so the free-running speed
+        // goes down with it
+        double rpm = 325;
+        for (int i = 0; i < 40; i++) {
+            rpm += (250 - rpm) * 0.25;
+            step(0.02, rpm, 10);
+            assertFalse(intake.hasPickedUp());
+        }
+        assertEquals(300, intake.getRpm(), 0.1);  // as on a 12 V battery
+    }
+
+    @Test
+    public void theBatteryIsNotReadEveryLoop() {
+        intake.allowDeploy();
+        intake.deploy();
+        for (int i = 0; i < 50; i++) step(0.02, 300);  // 1 s
+        verify(battery, atMost(11)).getVoltage();
+    }
+
+    @Test
+    public void withNoBatteryReadingTheSpeedIsUsedAsItIs() throws Exception {
+        HardwareMap map = hardwareMapWith(Collections.emptyList());
+        when(map.get(DcMotorEx.class, "IntakeMotor")).thenReturn(motor);
+        intake = new Intake(map, () -> now[0]);
+        intake.allowDeploy();
+        intake.deploy();
+        step(0.35, 300);
+        assertEquals(300, intake.getRpm(), 1e-6);
+        for (int i = 0; i < 3; i++) step(0.02, 200);
+        assertTrue(intake.hasPickedUp());
+    }
+
+    @Test
     public void theSlowStartIsIgnored() {
         intake.allowDeploy();
         intake.deploy();
@@ -179,8 +261,8 @@ public class IntakeTest {
     }
 
     @Test
-    public void aMissingMotorAndServosAreReportedAndNothingCrashes() {
-        Intake bare = new Intake(mock(HardwareMap.class), () -> now[0]);
+    public void aMissingMotorAndServosAreReportedAndNothingCrashes() throws Exception {
+        Intake bare = new Intake(hardwareMapWith(Collections.emptyList()), () -> now[0]);
         assertEquals("\"IntakeMotor\", \"IntakeServoLeft\", \"IntakeServoRight\"", bare.missingDevices());
         bare.allowDeploy();
         bare.deploy();
