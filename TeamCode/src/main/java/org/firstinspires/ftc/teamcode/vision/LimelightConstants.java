@@ -10,6 +10,8 @@ import org.firstinspires.ftc.teamcode.helpers.HardwareNames;
  * Robot frame: +X forward, +Y left, +Z up, origin at the robot's centre of rotation on the floor.
  * Lengths are in metres, angles in degrees.
  *
+ * floor_balls.py has its own copies of cameraUp, intakePitch and verticalFovDegrees: change them there too.
+ *
  * TODO: the camera mount values, tilt servo positions and intake pitch are placeholders until the
  * camera and its tilt mount are fitted.
  */
