@@ -59,7 +59,7 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect. If the
  * camera sees no tags for ShotReadiness.tagWaitSeconds (or has failed), the aim and the flywheels
  * go by odometry instead. Auto-aim allows for the robot's movement (MovingShot), so the driver can
- * keep driving: it holds launches back only while the robot is too fast or changing speed.
+ * keep driving: it holds launches back while the robot is changing speed or a moving shot is likely to miss.
  * During INIT, d-pad left / right on either pad picks red / blue (the last auto's alliance if one ran).
  * Triangle on either pad switches between the last auto's finishing pose and the default starting
  * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used,
@@ -280,7 +280,8 @@ public class CompetitionTeleOp extends OpMode {
             leds.setState(shotQuality.ledState);
             // Every loop, so they have the robot's recent poses when an aim or collect starts
             double stillHeading = hiveAim.update(alliance, hiveTarget, pose);
-            movingShot.update(hiveAim.aimPoint(alliance, pose), stillHeading, pose, follower.velocity());
+            movingShot.update(hiveAim.aimPoint(alliance, pose), stillHeading, pose, follower.velocity(),
+                    scoringPosition.lastChance());
             collect.update(camera.findBalls(), alliance);
             drive.readDriver(gamepad1);
         }
@@ -526,7 +527,8 @@ public class CompetitionTeleOp extends OpMode {
             telemetryM.addData("Aim", String.format("%s, %.1f deg off, %.2f rad/s",
                     hiveAim.isFromVision() ? "camera" : "odometry", error, follower.twist().omega));
             telemetryM.addData("Moving Shot", !MovingShot.enabled ? "OFF"
-                    : String.format("%.2f m/s, %s", movingShot.speed(), movingShot.isReady() ? "ok" : "too fast, not steady or out of range"));
+                    : String.format("%.2f m/s, %.0f%% chance, %s", movingShot.speed(), 100 * movingShot.chance(),
+                            movingShot.isReady() ? "ok" : "waiting (slow down, stop or keep steady)"));
         }
         telemetryM.addData("Pollen Launch", launchState(pollenLaunch));
         telemetryM.addData("Nectar Launch", launchState(nectarLaunch));

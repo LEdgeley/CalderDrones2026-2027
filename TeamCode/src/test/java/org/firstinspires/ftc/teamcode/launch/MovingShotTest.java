@@ -14,8 +14,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Aiming while driving. The shots are flown in three dimensions here, separately from LaunchModel's
- * two, with the robot's velocity added as the ball leaves.
+ * Aiming while driving. The shots are flown by ShotSimulator, separately from LaunchModel.
  */
 public class MovingShotTest {
     private static final long MS = 1_000_000L;
@@ -27,6 +26,7 @@ public class MovingShotTest {
 
     private final boolean enabled = MovingShot.enabled;
     private MovingShot shot;
+    private double stillChance = 1.0;
 
     @BeforeClass
     public static void buildTables() {
@@ -57,48 +57,14 @@ public class MovingShotTest {
     /** Updates with the robot turned to the heading it asks for and turning with it, as the drive holds it. */
     private Pose aim(double metres, double vx, double vy, long nowNanos) {
         Pose pose = poseAt(metres, Math.PI / 2);
-        shot.update(POINT, Math.PI / 2, pose, velocity(vx, vy, 0), nowNanos);
+        shot.update(POINT, Math.PI / 2, pose, velocity(vx, vy, 0), stillChance, nowNanos);
         pose = poseAt(metres, shot.heading());
-        shot.update(POINT, Math.PI / 2, pose, velocity(vx, vy, shot.turnRate()), nowNanos);
+        shot.update(POINT, Math.PI / 2, pose, velocity(vx, vy, shot.turnRate()), stillChance, nowNanos);
         return pose;
     }
 
     private double rpm(LaunchModel.Launcher launcher) {
         return launcher == LaunchModel.Launcher.POLLEN ? shot.pollenRpm() : shot.nectarRpm();
-    }
-
-    /** Where (field x, y in metres) the ball comes down through the CELL face's height. */
-    private static double[] land(LaunchModel.Launcher l, double rpm, Pose pose, Velocity v) {
-        double radius = l.ballDiameter / 2, area = Math.PI * radius * radius;
-        double drag = 0.5 * 1.225 * LaunchModel.dragCoefficient * area / l.ballMass;
-        double lift = 0.5 * 1.225 * LaunchModel.liftCoefficient * area / l.ballMass;
-        double cos = Math.cos(pose.heading()), sin = Math.sin(pose.heading());
-        double angle = Math.toRadians(l.angleDeg), reach = LaunchModel.FLYWHEEL_DIAMETER / 2 + radius;
-        double forward = l.axleForward + reach * Math.sin(angle) + l.runout * Math.cos(angle);
-        double x = Units.inchesToMetres(pose.x()) + forward * cos - l.axleLeft * sin;
-        double y = Units.inchesToMetres(pose.y()) + forward * sin + l.axleLeft * cos;
-        double z = l.axleHeight - reach * Math.cos(angle) + l.runout * Math.sin(angle);
-        double exit = LaunchModel.exitSpeed(rpm);
-        double axleX = l.axleForward * cos - l.axleLeft * sin, axleY = l.axleForward * sin + l.axleLeft * cos;
-        double vx = exit * Math.cos(angle) * cos + Units.inchesToMetres(v.vx) - v.omega * axleY;
-        double vy = exit * Math.cos(angle) * sin + Units.inchesToMetres(v.vy) + v.omega * axleX;
-        double vz = exit * Math.sin(angle);
-        double dt = 0.001;
-        for (int i = 0; i < 3000; i++) {
-            double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
-            double along = vx * cos + vy * sin;  // topspin lifts square to the motion, in the launcher's plane
-            double ax = -drag * speed * vx + lift * speed * vz * cos;
-            double ay = -drag * speed * vy + lift * speed * vz * sin;
-            double az = -9.81 - drag * speed * vz - lift * speed * along;
-            vx += ax * dt;
-            vy += ay * dt;
-            vz += az * dt;
-            x += vx * dt;
-            y += vy * dt;
-            z += vz * dt;
-            if (vz < 0 && z <= LaunchModel.FACE_HEIGHT) return new double[] {x, y};
-        }
-        throw new AssertionError("never came down");
     }
 
     private static double apart(double[] a, double[] b) {
@@ -124,16 +90,16 @@ public class MovingShotTest {
             double[] stillRpm = new double[2];
             for (LaunchModel.Launcher l : LAUNCHERS) {
                 stillRpm[l.ordinal()] = rpm(l);
-                want[l.ordinal()] = land(l, rpm(l), still, velocity(0, 0, 0));
+                want[l.ordinal()] = ShotSimulator.land(l, rpm(l), still, velocity(0, 0, 0));
             }
             for (int direction = 0; direction < 360; direction += 45) {
                 double vx = 0.4 * Math.cos(Math.toRadians(direction)), vy = 0.4 * Math.sin(Math.toRadians(direction));
                 Pose pose = aim(metres, vx, vy, 0);
                 for (LaunchModel.Launcher l : LAUNCHERS) {
                     double[] target = want[l.ordinal()];
-                    worst = Math.max(worst, apart(target, land(l, rpm(l), pose, velocity(vx, vy, shot.turnRate()))));
+                    worst = Math.max(worst, apart(target, ShotSimulator.land(l, rpm(l), pose, velocity(vx, vy, shot.turnRate()))));
                     worstWithout = Math.max(worstWithout,
-                            apart(target, land(l, stillRpm[l.ordinal()], still, velocity(vx, vy, 0))));
+                            apart(target, ShotSimulator.land(l, stillRpm[l.ordinal()], still, velocity(vx, vy, 0))));
                 }
             }
         }
@@ -142,53 +108,56 @@ public class MovingShotTest {
     }
 
     @Test
-    public void drivingAtTheHiveScoresOnlyWithTheAllowance() {
-        for (double speed : new double[] {-0.4, 0.4}) {
-            double still = pollen.rpmAt(1.6);
-            aim(1.6, 0, speed, 0);
-            double distance = Math.hypot(1.6 - LaunchModel.Launcher.POLLEN.axleForward, LaunchModel.Launcher.POLLEN.axleLeft);
-            assertTrue(pollen.scores(shot.pollenRpm(), distance, speed));
-            assertFalse(pollen.scores(still, distance, speed));
-        }
-    }
-
-    @Test
     public void theTurnRateIsHowFastTheHeadingChanges() {
         double vx = 0.5, vy = -0.2, dt = 0.01;
         Pose now = poseAt(1.4, Math.PI / 2);
         Pose later = new Pose(now.x() + Units.metresToInches(vx * dt), now.y() + Units.metresToInches(vy * dt), now.heading());
-        shot.update(POINT, 0, now, velocity(vx, vy, 0), 0);
+        shot.update(POINT, 0, now, velocity(vx, vy, 0), 1, 0);
         double before = shot.heading(), rate = shot.turnRate();
-        shot.update(POINT, 0, later, velocity(vx, vy, 0), 0);
+        shot.update(POINT, 0, later, velocity(vx, vy, 0), 1, 0);
         assertTrue(Math.abs(rate) > 0.2);
         assertEquals((shot.heading() - before) / dt, rate, 0.03);
     }
 
     @Test
     public void aSteadySpeedIsReadyAndAChangingOneIsNot() {
-        aim(1.4, 0.4, 0, 0);
+        aim(1.0, 0.3, 0, 0);
         assertFalse(shot.isReady());
-        aim(1.4, 0.42, 0, 250 * MS);
+        aim(1.0, 0.32, 0, 250 * MS);
         assertTrue(shot.isReady());
-        aim(1.4, 0.2, 0, 270 * MS);  // braking
+        aim(1.0, 0.1, 0, 270 * MS);  // braking
         assertFalse(shot.isReady());
-        aim(1.4, 0.2, 0, 480 * MS);
+        aim(1.0, 0.1, 0, 480 * MS);
         assertTrue(shot.isReady());
     }
 
     @Test
     public void tooFastIsNotReadyHoweverSteady() {
-        aim(1.4, MovingShot.maxSpeed + 0.05, 0, 0);
-        aim(1.4, MovingShot.maxSpeed + 0.05, 0, 1000 * MS);
-        assertFalse(shot.isReady());
+        assertTrue(isReadyDriving(0, MovingShot.maxSpeed - 0.05));
+        assertFalse(isReadyDriving(0, MovingShot.maxSpeed + 0.05));
+    }
+
+    /** Drives like this, 1.2 m away, until it's steady. */
+    private boolean isReadyDriving(double vx, double vy) {
+        aim(1.2, vx, vy, 0);
+        aim(1.2, vx, vy, 1000 * MS);
+        return shot.isReady();
     }
 
     @Test
-    public void notReadyWhereNoShotScores() {
-        // Backing away at the far end of the tables: the RPM can't be raised any further
-        aim(2.25, 0, -0.55, 0);
-        aim(2.25, 0, -0.55, 1000 * MS);
-        assertFalse(shot.isReady());
+    public void aMovingShotWaitsForAGoodEnoughChance() {
+        stillChance = 0.95;
+        assertTrue(isReadyDriving(0, 0.4));  // at the CELL
+        assertFalse(isReadyDriving(0, -0.4));  // backing away
+        assertTrue(shot.chance() < 0.7);
+        stillChance = 0.5;
+        assertFalse(isReadyDriving(0.1, 0));
+    }
+
+    @Test
+    public void onceStoppedAShotGoesWhateverItsChance() {
+        stillChance = 0.5;
+        assertTrue(isReadyDriving(0, 0));
     }
 
     @Test

@@ -16,8 +16,10 @@ import org.firstinspires.ftc.teamcode.helpers.Units;
  * The heading then changes all the time as the robot drives past the HIVE. turnRate() says how fast, so
  * the drive can keep up and the aim lock can tell following it from still turning onto it.
  *
- * isReady() holds shots back when this can't be relied on: too fast, speeding up or braking (the
- * flywheels and the velocity reading lag behind), or where the flight model says no shot scores.
+ * A shot on the move is still less likely to score from some places and in some directions (MovingOdds),
+ * and it's better to stop and score than to keep moving and miss. So isReady() holds shots back unless
+ * both balls have at least minChance of scoring, and while speeding up or braking (the flywheels and the
+ * velocity reading lag behind) or going faster than maxSpeed. Once the robot stops they go as usual.
  *
  * Call update() every loop. Field positions are in inches and Pedro's frame, as everywhere else.
  */
@@ -25,6 +27,8 @@ import org.firstinspires.ftc.teamcode.helpers.Units;
 public class MovingShot {
     /** Off: aim as if the robot were still, and let shots go at any speed. */
     public static boolean enabled = true;
+    /** The least chance (0..1) of a Pollen and a Nectar both scoring for shots to go while driving. As ScoringPosition.likelyChance. */
+    public static double minChance = 0.90;
     /** No shots while driving faster than this (m/s). */
     public static double maxSpeed = 0.6;
     /** The velocity must have stayed within steadyTolerance (m/s) for steadySeconds. */
@@ -43,6 +47,7 @@ public class MovingShot {
 
     private double heading, turnRate, pollenRpm, nectarRpm;
     private double speed;  // m/s
+    private double chance;
     private boolean ready = true;
 
     // The velocity (inches/s) the robot has kept to, and since when
@@ -59,21 +64,34 @@ public class MovingShot {
      * @param point        the field point {x, y} to hit (HiveAim.aimPoint())
      * @param stillHeading the heading that points at it from here (HiveAim.update())
      * @param velocity     the robot's velocity in the field frame (inches/s, rad/s)
+     * @param stillChance  the chance (0..1) both balls score from here standing still (ScoringPosition)
      */
-    public void update(double[] point, double stillHeading, Pose pose, Velocity velocity) {
-        update(point, stillHeading, pose, velocity, System.nanoTime());
+    public void update(double[] point, double stillHeading, Pose pose, Velocity velocity,
+                       double stillChance) {
+        update(point, stillHeading, pose, velocity, stillChance, System.nanoTime());
     }
 
     /** As update(), with the time given, so tests can control it. */
-    void update(double[] point, double stillHeading, Pose pose, Velocity velocity, long nowNanos) {
+    void update(double[] point, double stillHeading, Pose pose, Velocity velocity, double stillChance,
+                long nowNanos) {
         boolean steady = isSteady(velocity, nowNanos);
         speed = Units.inchesToMetres(Math.hypot(velocity.vx, velocity.vy));
+        chance = Math.min(1.0, stillChance * oddsFactor(point, pose, velocity));
         if (!enabled) velocity = Velocity.zero();
 
         aimHeading(point, stillHeading, pose, velocity);
-        boolean pollenScores = aimLauncher(pollenTable, point, pose, velocity);
-        boolean nectarScores = aimLauncher(nectarTable, point, pose, velocity);
-        ready = !enabled || speed < stillSpeed || (speed <= maxSpeed && steady && pollenScores && nectarScores);
+        pollenRpm = rpm(pollenTable, point, pose, velocity);
+        nectarRpm = rpm(nectarTable, point, pose, velocity);
+        ready = !enabled || speed < stillSpeed || (speed <= maxSpeed && steady && chance >= minChance);
+    }
+
+    /** How much the robot's movement changes the chance of scoring (MovingOdds). */
+    private static double oddsFactor(double[] point, Pose pose, Velocity velocity) {
+        double dx = point[0] - pose.x(), dy = point[1] - pose.y(), distance = Math.hypot(dx, dy);
+        if (!(distance > 0)) return 1.0;
+        double approach = (velocity.vx * dx + velocity.vy * dy) / distance;
+        double right = (velocity.vx * dy - velocity.vy * dx) / distance;
+        return MovingOdds.factor(Units.inchesToMetres(distance), Units.inchesToMetres(approach), Units.inchesToMetres(right));
     }
 
     /** The heading, along the robot's centre line. It's shared, so it uses the mean of the two balls' carry times. */
@@ -95,8 +113,8 @@ public class MovingShot {
         }
     }
 
-    /** Sets this launcher's RPM. Returns whether the flight model says the shot scores. */
-    private boolean aimLauncher(RpmTable table, double[] point, Pose pose, Velocity velocity) {
+    /** This launcher's RPM. */
+    private static double rpm(RpmTable table, double[] point, Pose pose, Velocity velocity) {
         double[] axle = table.axleOnField(pose);
         // The axle's own velocity: the launchers are off to the sides, so turning moves them too
         double vx = velocity.vx - velocity.omega * (axle[1] - pose.y());
@@ -108,12 +126,7 @@ public class MovingShot {
             dx = toX - vx * carry;
             dy = toY - vy * carry;
         }
-        double rpm = table.rpmAt(Units.inchesToMetres(Math.hypot(dx, dy)));
-        if (table == pollenTable) pollenRpm = rpm; else nectarRpm = rpm;
-
-        double distance = Math.hypot(toX, toY);
-        double approach = distance > 0 ? (vx * toX + vy * toY) / distance : 0.0;
-        return table.scores(rpm, Units.inchesToMetres(distance), Units.inchesToMetres(approach));
+        return table.rpmAt(Units.inchesToMetres(Math.hypot(dx, dy)));
     }
 
     private boolean isSteady(Velocity velocity, long nowNanos) {
@@ -148,6 +161,11 @@ public class MovingShot {
     /** The robot's speed, in m/s. */
     public double speed() {
         return speed;
+    }
+
+    /** The chance (0..1) both balls score, driving like this. */
+    public double chance() {
+        return chance;
     }
 
     /** Whether a shot aimed this way can be relied on. */

@@ -32,7 +32,7 @@ public class RpmTable {
             double distance = MIN_DISTANCE + i * STEP;
             rpm[i] = LaunchModel.solveRPM(launcher, distance, LaunchModel.FACE_HEIGHT);
             carrySeconds[i] = Double.isNaN(rpm[i]) ? Double.NaN
-                    : LaunchModel.carrySeconds(launcher, rpm[i], distance, LaunchModel.FACE_HEIGHT, 0.0);
+                    : LaunchModel.carrySeconds(launcher, rpm[i], distance, LaunchModel.FACE_HEIGHT);
         }
         // Distances with no scoring RPM (e.g. too close) take the nearest distance the model solved
         fillGaps(rpm);
@@ -105,11 +105,6 @@ public class RpmTable {
     /** How far the robot's velocity carries the ball in a shot from this distance (LaunchModel.carrySeconds()), as rpmAt(). */
     public double carrySecondsAt(double distance) {
         return valueAt(carrySeconds, distance);
-    }
-
-    /** Whether a shot scores with the launcher moving towards the target at approachSpeed (m/s). Flies it, so not for a tight loop. */
-    boolean scores(double rpm, double distance, double approachSpeed) {
-        return !Double.isNaN(LaunchModel.carrySeconds(launcher, rpm, distance, LaunchModel.FACE_HEIGHT, approachSpeed));
     }
 
     private static double valueAt(double[] values, double distance) {
