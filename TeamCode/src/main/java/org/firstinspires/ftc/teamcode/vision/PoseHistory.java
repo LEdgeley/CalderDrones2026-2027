@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.vision;
 
 import com.pedropathing.math.Pose;
+import com.pedropathing.utils.Angle;
 
 /**
  * The robot's recent poses, so a camera result can be paired with where the robot was when the
@@ -43,8 +44,7 @@ public class PoseHistory {
             long earlierTime = times[index];
             if (timeNanos >= earlierTime) {
                 double f = laterTime == earlierTime ? 0.0 : (double) (timeNanos - earlierTime) / (laterTime - earlierTime);
-                double turn = Math.atan2(Math.sin(later.heading() - earlier.heading()),
-                        Math.cos(later.heading() - earlier.heading()));
+                double turn = Angle.normalizeSigned(later.heading() - earlier.heading());
                 return new Pose(earlier.x() + f * (later.x() - earlier.x()),
                         earlier.y() + f * (later.y() - earlier.y()), earlier.heading() + f * turn);
             }

@@ -67,29 +67,29 @@ public class GatesTest {
 
     @Test
     public void eachGateOpensAtItsOwnPosition() {
-        gates.feedPollen();
+        gates.pollen.feed();
         verify(pollen).setPosition(0.9);
         verify(nectar, never()).setPosition(0.2);
-        assertTrue(gates.isPollenOpen());
-        assertFalse(gates.isNectarOpen());
+        assertTrue(gates.pollen.isOpen());
+        assertFalse(gates.nectar.isOpen());
 
-        gates.feedNectar();
+        gates.nectar.feed();
         verify(nectar).setPosition(0.2);
-        assertTrue(gates.isNectarOpen());
+        assertTrue(gates.nectar.isOpen());
     }
 
     @Test
     public void gatesCloseAfterFeedMsAtTheirOwnClosedPositions() throws InterruptedException {
-        gates.feedPollen();
-        gates.feedNectar();
+        gates.pollen.feed();
+        gates.nectar.feed();
         gates.update();
-        assertTrue(gates.isPollenOpen());  // not yet
-        assertTrue(gates.isNectarOpen());
+        assertTrue(gates.pollen.isOpen());  // not yet
+        assertTrue(gates.nectar.isOpen());
 
         Thread.sleep(Gates.feedMs + 50);
         gates.update();
-        assertFalse(gates.isPollenOpen());
-        assertFalse(gates.isNectarOpen());
+        assertFalse(gates.pollen.isOpen());
+        assertFalse(gates.nectar.isOpen());
         // Closed again, each to its own value (the construction call is the first one)
         org.mockito.Mockito.verify(pollen, org.mockito.Mockito.times(2)).setPosition(0.1);
         org.mockito.Mockito.verify(nectar, org.mockito.Mockito.times(2)).setPosition(0.8);

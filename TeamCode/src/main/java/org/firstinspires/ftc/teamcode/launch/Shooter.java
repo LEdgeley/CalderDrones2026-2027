@@ -1,0 +1,139 @@
+package org.firstinspires.ftc.teamcode.launch;
+
+import com.bylazar.telemetry.TelemetryManager;
+import com.pedropathing.math.Pose;
+import com.pedropathing.utils.Angle;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+
+import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
+import org.firstinspires.ftc.teamcode.gates.Gates;
+import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
+import org.firstinspires.ftc.teamcode.vision.Alliance;
+import org.firstinspires.ftc.teamcode.vision.HiveAim;
+import org.firstinspires.ftc.teamcode.vision.HiveTarget;
+import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
+import org.firstinspires.ftc.teamcode.vision.PoseHistory;
+
+/**
+ * Everything it takes to shoot: both launchers, their gates, the camera and the aim at our HIVE. The
+ * TeleOps and autos all use it, so the order things have to happen in is only written down here.
+ *
+ * At START call start(). Then every loop:
+ *  1. follower.update()
+ *  2. update(), which looks for the target, closes the gates and works out the aim
+ *  3. the buttons or commands, which may call startAiming()
+ *  4. setSpeeds(), as the flywheels' speeds and the aim's heading go by the same point
+ * It doesn't turn the robot: hold or drive it to heading() while aiming.
+ */
+public class Shooter {
+    public final BallLauncher pollen, nectar;
+    public final LimelightCamera camera;
+    /** The robot's recent poses, for pairing a camera image with where the robot was. CollectAssist uses them too. */
+    public final PoseHistory poses = new PoseHistory();
+    public final HiveAim aim = new HiveAim(poses);
+    private final Gates gates;
+
+    // This loop's
+    private Alliance alliance;
+    private Pose pose;
+    private HiveTarget target;
+    private double heading = 0.0;
+
+    /** Working out the RPM tables takes about two seconds on the Control Hub, the first time only. */
+    public Shooter(HardwareMap hardwareMap, Alliance alliance) {
+        this(hardwareMap, alliance, new Gates(hardwareMap));
+    }
+
+    private Shooter(HardwareMap hardwareMap, Alliance alliance, Gates gates) {
+        this(new BallLauncher(Flywheel.pollen(hardwareMap), RpmTable.forLauncher(LaunchModel.Launcher.POLLEN), gates.pollen),
+                new BallLauncher(Flywheel.nectar(hardwareMap), RpmTable.forLauncher(LaunchModel.Launcher.NECTAR), gates.nectar),
+                gates, new LimelightCamera(hardwareMap, alliance));
+    }
+
+    /** From parts already made, for tests. */
+    public Shooter(BallLauncher pollen, BallLauncher nectar, Gates gates, LimelightCamera camera) {
+        this.pollen = pollen;
+        this.nectar = nectar;
+        this.gates = gates;
+        this.camera = camera;
+    }
+
+    /** Notes the parts with missing devices. */
+    public void check(SystemStatus status) {
+        status.check("Nectar launcher", nectar.flywheel.missingDevices());
+        status.check("Pollen launcher", pollen.flywheel.missingDevices());
+        status.check("Feed gates", gates.missingDevices());
+        status.check("Vision", camera.missingDevices());
+        status.check("Floor vision (collect)", camera.floorMissingDevices());
+    }
+
+    /** Call at START, after BulkCache.clear(). */
+    public void start() {
+        nectar.flywheel.reset();
+        pollen.flywheel.reset();
+    }
+
+    /**
+     * Call every loop, aiming or not, so the aim has the robot's recent poses when one starts.
+     *
+     * @param pose the robot's pose now, or null with no odometry
+     */
+    public void update(Alliance alliance, Pose pose) {
+        this.alliance = alliance;
+        this.pose = pose;
+        camera.setAlliance(alliance);
+        target = camera.findTarget();
+        gates.update();
+        if (pose != null) {
+            poses.record(pose);
+            heading = aim.update(alliance, target, pose);
+        }
+    }
+
+    /** Start a new aim, forgetting any earlier target. heading() is right for it straight away. */
+    public void startAiming() {
+        aim.reset();
+        if (pose != null) heading = aim.update(alliance, target, pose);
+    }
+
+    /** Runs both flywheels at the speed for the distance. */
+    public void setSpeeds(boolean aiming) {
+        nectar.flywheel.runToRPM(rpmFor(nectar, aiming));
+        pollen.flywheel.runToRPM(rpmFor(pollen, aiming));
+    }
+
+    /** The speed for the distance: to the point the aim is on, the camera's target or odometry's nearest CELL. */
+    public double rpmFor(BallLauncher launcher, boolean aiming) {
+        return launcher.rpmTable.rpmFor(aim.shotPoint(aiming), target, alliance, pose);
+    }
+
+    /** The camera's target this loop, or null if no tags are in view. */
+    public HiveTarget target() {
+        return target;
+    }
+
+    /** The field heading that points the robot at the target, standing still. */
+    public double heading() {
+        return heading;
+    }
+
+    /** How far the robot has to turn to heading(), -pi to pi. */
+    public double headingError() {
+        return pose == null ? 0.0 : Angle.normalizeSigned(heading - pose.heading());
+    }
+
+    /** Whether the robot, turning at turnRate (rad/s), is pointing at the target and settled. */
+    public boolean isLocked(double turnRate) {
+        return HiveAim.isLocked(headingError(), turnRate);
+    }
+
+    public boolean hasFault() {
+        return pollen.hasFault() || nectar.hasFault();
+    }
+
+    /** A line for each launcher with a fault, ending with hint (what to do about it, or ""). */
+    public void addFaults(TelemetryManager telemetryM, String hint) {
+        if (pollen.hasFault()) telemetryM.addLine("Pollen launcher FAULT: " + pollen.flywheel.faultMessage() + hint);
+        if (nectar.hasFault()) telemetryM.addLine("Nectar launcher FAULT: " + nectar.flywheel.faultMessage() + hint);
+    }
+}

@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.launch;
 
 import com.pedropathing.math.Pose;
 
+import org.firstinspires.ftc.teamcode.helpers.FieldPoints;
 import org.firstinspires.ftc.teamcode.helpers.Units;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveCells;
@@ -104,10 +105,7 @@ public class RpmTable {
 
     /** {x, y} of this launcher's axle on the field, in inches. */
     double[] axleOnField(Pose pose) {
-        double cos = Math.cos(pose.heading()), sin = Math.sin(pose.heading());
-        return new double[] {
-                pose.x() + Units.metresToInches(launcher.axleForward * cos - launcher.axleLeft * sin),
-                pose.y() + Units.metresToInches(launcher.axleForward * sin + launcher.axleLeft * cos)};
+        return FieldPoints.fromRobot(pose, launcher.axleForward, launcher.axleLeft);
     }
 
     /** Metres between two field points given in inches. */

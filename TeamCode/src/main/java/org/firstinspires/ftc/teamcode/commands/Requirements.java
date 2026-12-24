@@ -4,6 +4,8 @@ package org.firstinspires.ftc.teamcode.commands;
  * The parts of the robot's job that Ivy commands claim (see Ivy's requirements and priorities).
  * When a command needs one that another is using, their priorities decide which runs.
  *
+ * Launches claim their launcher's Gate itself.
+ *
  * Priorities: 0 manual driving, heading lock and manual intake; 1 auto-aim and launches;
  * 2 auto-collect and intake out; 3 the gunner's manual camera switch.
  *
@@ -16,8 +18,6 @@ public final class Requirements {
     public static final Object HEADING = named("heading");
     public static final Object CAMERA = named("camera");
     public static final Object INTAKE = named("intake");
-    public static final Object POLLEN_GATE = named("pollen gate");
-    public static final Object NECTAR_GATE = named("nectar gate");
 
     public static final int MANUAL = 0;
     public static final int ASSIST = 1;

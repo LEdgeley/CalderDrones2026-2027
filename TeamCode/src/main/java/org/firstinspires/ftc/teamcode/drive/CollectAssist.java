@@ -4,7 +4,9 @@ import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.utils.Angle;
 
+import org.firstinspires.ftc.teamcode.helpers.FieldPoints;
 import org.firstinspires.ftc.teamcode.helpers.Units;
 import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
@@ -41,7 +43,7 @@ import java.util.function.DoubleSupplier;
  * While active it drives the follower with hold(), so the OpMode must not drive it as well.
  * Each camera image is used once, and its balls are turned into field positions with the robot's
  * pose when the image was captured (from the pose history), so the camera's latency doesn't put
- * them out while the robot turns. Call update() every loop, active or not, to keep the history.
+ * them out while the robot turns. Call update() every loop, active or not.
  */
 @Configurable
 public class CollectAssist {
@@ -70,7 +72,7 @@ public class CollectAssist {
     private final Follower follower;
     private final LimelightCamera camera;
     private final Intake intake;
-    private final PoseHistory history = new PoseHistory();
+    private final PoseHistory history;
     /** The last camera image used, so each is only used once. */
     private long frame = -1;
 
@@ -92,16 +94,18 @@ public class CollectAssist {
     /** Whether the intake was already deployed when the collect started. */
     private boolean intakeWasDeployed = false;
 
-    public CollectAssist(Follower follower, LimelightCamera camera, Intake intake) {
-        this(follower, camera, intake, () -> System.nanoTime() * 1e-9);
+    /** history: the robot's recent poses, recorded every loop before update(). */
+    public CollectAssist(Follower follower, LimelightCamera camera, Intake intake, PoseHistory history) {
+        this(follower, camera, intake, history, () -> System.nanoTime() * 1e-9);
     }
 
     /** As above, with the clock (in seconds) given, for tests. */
-    CollectAssist(Follower follower, LimelightCamera camera, Intake intake, DoubleSupplier clock) {
+    CollectAssist(Follower follower, LimelightCamera camera, Intake intake, PoseHistory history, DoubleSupplier clock) {
         this.clock = clock;
         this.follower = follower;
         this.camera = camera;
         this.intake = intake;
+        this.history = history;
     }
 
     /** Start a collect (ignored if the camera can't tilt down). */
@@ -147,7 +151,6 @@ public class CollectAssist {
      */
     public void update(List<FloorBall> balls, Alliance alliance) {
         Pose pose = follower.pose();
-        history.record(pose);
         if (balls != null) ballsSeen = balls.size();
         // An image already used, or one with no balls in, has nothing new
         if (balls != null && (balls.isEmpty() || balls.get(0).frame == frame)) balls = null;
@@ -188,7 +191,7 @@ public class CollectAssist {
                 if (state == State.TURNING) {
                     double heading = Math.atan2(targetY - pose.y(), targetX - pose.x());
                     follower.hold(new Pose(holdX, holdY, heading));
-                    double error = Math.atan2(Math.sin(heading - pose.heading()), Math.cos(heading - pose.heading()));
+                    double error = Angle.normalizeSigned(heading - pose.heading());
                     if (Math.abs(error) < Math.toRadians(aimToleranceDegrees)
                             && Math.abs(follower.twist().omega) < turnSettleRate) {
                         aimLine(pose);
@@ -307,9 +310,7 @@ public class CollectAssist {
 
     /** A ball's robot-frame position (m) as a field position (Pedro inches). */
     private static double[] toField(FloorBall ball, Pose pose) {
-        double cos = Math.cos(pose.heading()), sin = Math.sin(pose.heading());
-        double x = Units.metresToInches(ball.x), y = Units.metresToInches(ball.y);
-        return new double[] {pose.x() + x * cos - y * sin, pose.y() + x * sin + y * cos};
+        return FieldPoints.fromRobot(pose, ball.x, ball.y);
     }
 
     /** End the drive part of a collect: the intake runs on briefly and the camera tilts back up. */

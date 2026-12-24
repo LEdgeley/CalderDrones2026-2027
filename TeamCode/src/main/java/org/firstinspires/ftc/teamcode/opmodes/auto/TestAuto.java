@@ -17,18 +17,12 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
-import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
-import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
 import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
 import org.firstinspires.ftc.teamcode.helpers.MatchState;
-import org.firstinspires.ftc.teamcode.launch.LaunchModel;
-import org.firstinspires.ftc.teamcode.launch.RpmTable;
+import org.firstinspires.ftc.teamcode.launch.Shooter;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
-import org.firstinspires.ftc.teamcode.vision.HiveAim;
-import org.firstinspires.ftc.teamcode.vision.HiveTarget;
-import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 /**
  * Drives path 1, then aims at our HIVE (HiveAim, as the TeleOp's auto-aim does) while holding the
@@ -52,16 +46,10 @@ public class TestAuto extends LinearOpMode {
 
     private Follower follower;
     private BulkCache bulkCache;
-    private Flywheel pollenLauncher;
-    private RpmTable pollenRpmTable;
-    private Gates gates;
-    private LimelightCamera camera;
-    private HiveTarget hiveTarget;
-    private final HiveAim hiveAim = new HiveAim();
+    private Shooter shooter;
 
     /** Whether the robot is holding the end of path 1 and aiming at the HIVE. */
     private boolean aiming = false;
-    private double aimHeading = 0.0;
     private int shotsFired = 0;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
@@ -90,35 +78,27 @@ public class TestAuto extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        pollenLauncher = Flywheel.pollen(hardwareMap);
-        gates = new Gates(hardwareMap);
-        camera = new LimelightCamera(hardwareMap, alliance);
-        // Takes about a second on the Control Hub
-        pollenRpmTable = RpmTable.forLauncher(LaunchModel.Launcher.POLLEN);
+        shooter = new Shooter(hardwareMap, alliance);
 
         telemetry.addData("Status", "Initialized");
         telemetry.update();
 
         waitForStart();
         if (isStopRequested()) {  // cancelled in INIT: nothing ran, so there's nothing to hand to TeleOp
-            camera.stop();
+            shooter.camera.stop();
             return;
         }
         bulkCache.clear();
-        pollenLauncher.reset();
+        shooter.start();
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
             bulkCache.clear();
 
-            camera.setAlliance(alliance);
-            hiveTarget = camera.findTarget();
-            gates.update();
-
             follower.update();
-            updateAim();
-            // After the aim is updated, as the flywheel's speed and the heading go by the same point
-            pollenLauncher.runToRPM(pollenRpmTable.rpmFor(hiveAim.shotPoint(aiming), hiveTarget, alliance, follower.pose()));
+            shooter.update(alliance, follower.pose());
+            holdAim();
+            shooter.pollen.flywheel.runToRPM(shooter.rpmFor(shooter.pollen, aiming));  // it has no Nectar to shoot
             Scheduler.execute();
             if (drawOnField) FieldDrawing.draw(follower);
 
@@ -132,18 +112,18 @@ public class TestAuto extends LinearOpMode {
             }
 
             if (aiming) {
-                telemetry.addData("Aim", hiveAim.isFromVision() ? "Vision" : "Odometry");
-                telemetry.addData("Aim error (deg)", Math.toDegrees(headingError()));
+                telemetry.addData("Aim", shooter.aim.isFromVision() ? "Vision" : "Odometry");
+                telemetry.addData("Aim error (deg)", Math.toDegrees(shooter.headingError()));
                 telemetry.addData("Shots fired", "%d of %d", shotsFired, pollenShots);
             }
-            telemetry.addData("Pollen RPM", "%.0f / %.0f", pollenLauncher.filteredRPM(), pollenLauncher.targetRPM());
-            telemetry.addData("Pollen ready", pollenLauncher.isReady());
+            telemetry.addData("Pollen RPM", "%.0f / %.0f", shooter.pollen.flywheel.filteredRPM(), shooter.pollen.flywheel.targetRPM());
+            telemetry.addData("Pollen ready", shooter.pollen.isReady());
 
             telemetry.update();
         }
 
         MatchState.save(alliance, follower.pose());
-        camera.stop();
+        shooter.camera.stop();
     }
 
     /**
@@ -156,34 +136,22 @@ public class TestAuto extends LinearOpMode {
     }
 
     private void startAiming() {
-        hiveAim.reset();
+        shooter.startAiming();
         aiming = true;
-        updateAim();
+        holdAim();
     }
 
-    /**
-     * This loop's aim heading (every loop, so the aim has the robot's recent poses), and while aiming,
-     * hold the end of path 1 turned to it.
-     */
-    private void updateAim() {
-        aimHeading = hiveAim.update(alliance, hiveTarget, follower.pose());
-        if (aiming) follower.hold(new Pose(path1.x(), path1.y(), aimHeading));
+    /** While aiming, hold the end of path 1 turned to the HIVE. */
+    private void holdAim() {
+        if (aiming) follower.hold(new Pose(path1.x(), path1.y(), shooter.heading()));
     }
 
     private boolean readyToFire() {
-        return pollenLauncher.isReady()
-                && HiveAim.isLocked(headingError(), follower.twist().omega);
+        return shooter.pollen.isReady() && shooter.isLocked(follower.twist().omega);
     }
 
     private void firePollen() {
-        gates.feedPollen();
-        pollenLauncher.shotFired();
+        shooter.pollen.fire();
         shotsFired++;
-    }
-
-    /** Aim heading minus the robot's heading, wrapped to -pi..pi. */
-    private double headingError() {
-        double error = aimHeading - follower.pose().heading();
-        return Math.atan2(Math.sin(error), Math.cos(error));
     }
 }

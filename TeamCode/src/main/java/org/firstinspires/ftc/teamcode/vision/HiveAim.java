@@ -3,7 +3,7 @@ package org.firstinspires.ftc.teamcode.vision;
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.math.Pose;
 
-import org.firstinspires.ftc.teamcode.helpers.Units;
+import org.firstinspires.ftc.teamcode.helpers.FieldPoints;
 
 /**
  * Chooses the field heading that points the robot at our HIVE, for auto-aim in TeleOp and Autonomous.
@@ -19,7 +19,7 @@ import org.firstinspires.ftc.teamcode.helpers.Units;
  * does. Every loop the aim heading is then the direction from the robot's current position to that
  * point. Remembering a heading instead would go stale as soon as the robot drove somewhere else
  * with the tags out of view, and adding the camera's bearing to the heading now on every loop would
- * run ahead of the robot as it turns and overshoot. Call update() every loop, aiming or not, to keep the history.
+ * run ahead of the robot as it turns and overshoot.
  *
  * The aim line goes through the robot's centre, with no allowance for where the launchers sit.
  */
@@ -36,13 +36,18 @@ public class HiveAim {
      */
     static final double MIN_RANGE_INCHES = 4.0;
 
-    private final PoseHistory history = new PoseHistory();
+    private final PoseHistory history;
     private boolean fromVision = false;
     private boolean inView = false;
     private long frame = -1;
     /** The remembered target, in Pedro field inches. Only meaningful while fromVision is true. */
     private double targetX, targetY;
     private double heading = 0.0;
+
+    /** history: the robot's recent poses, recorded every loop before update(). */
+    public HiveAim(PoseHistory history) {
+        this.history = history;
+    }
 
     /** Start a new aim: odometry until the camera sees tags. */
     public void reset() {
@@ -57,18 +62,12 @@ public class HiveAim {
      * @param pose   the robot's pose this loop (Pedro field frame)
      */
     public double update(Alliance alliance, HiveTarget target, Pose pose) {
-        return update(alliance, target, pose, System.nanoTime());
-    }
-
-    /** As update(), with the time the pose is recorded at given, so tests can control it. */
-    double update(Alliance alliance, HiveTarget target, Pose pose, long nowNanos) {
-        history.record(nowNanos, pose);
         inView = target != null;
         if (target != null && target.frame != frame) {
             Pose then = history.at(target.captureNanos);
-            double cos = Math.cos(then.heading()), sin = Math.sin(then.heading());
-            targetX = then.x() + Units.metresToInches(target.x * cos - target.y * sin);
-            targetY = then.y() + Units.metresToInches(target.x * sin + target.y * cos);
+            double[] point = FieldPoints.fromRobot(then != null ? then : pose, target.x, target.y);
+            targetX = point[0];
+            targetY = point[1];
             frame = target.frame;
             fromVision = true;
         }
