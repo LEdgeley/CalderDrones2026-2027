@@ -16,6 +16,7 @@ import org.firstinspires.ftc.teamcode.commands.LaunchCommands;
 import org.firstinspires.ftc.teamcode.commands.RobotCommands;
 import org.firstinspires.ftc.teamcode.commands.ShotReadiness;
 import org.firstinspires.ftc.teamcode.drive.CollectAssist;
+import org.firstinspires.ftc.teamcode.drive.StickCancel;
 import org.firstinspires.ftc.teamcode.drive.TeleOpDrive;
 import org.firstinspires.ftc.teamcode.helpers.BulkCache;
 import org.firstinspires.ftc.teamcode.helpers.FieldDrawing;
@@ -39,12 +40,14 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * Driver:
  *   Left stick       Drive                       Right stick  Turn (cancels the gunner's aim)
  *   L1 / R1 held     Crawl / sprint (else walk)  Circle       Field- / robot-centric
- *   Cross            Auto-collect (again, or any stick, cancels); lowers the camera
- *   R2               Intake deploy/stow          L2           Reject a ball, then stow
+ *   Cross            Auto-collect (again, or any stick once they've been let go, cancels); lowers the camera
+ *   R2               Intake deploy/stow (during a collect: for when it's over)
+ *   L2               Reject a ball, then stow (ends a collect)
  *   Options held     Re-zero the field heading   Triangle     Cancel everything
  * Gunner:
  *   R2 / L2          Launch Pollen / Nectar: queued until ready (again cancels)
- *   R1 held          Fire everything             Square       Auto-aim on/off
+ *   R1 held          Fire everything (R2 / L2 do nothing meanwhile)
+ *   Square           Auto-aim on/off
  *   D-pad up / down  Camera to shooting / collecting
  *   L1 held          Shoot even if the camera can't confirm that the CELL is up
  *   Triangle         Retry a launcher with a fault (jammed, or its encoder reading nothing)
@@ -60,8 +63,9 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  * confirmed it, and red if the CELL is down or the aim has locked without seeing that it's up.
  * During INIT, d-pad left / right on either pad picks red / blue (the last auto's alliance if one ran).
  * Triangle on either pad switches between the last auto's finishing pose and the default starting
- * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used,
- * however old, so check the age if you have restarted the match without an auto.
+ * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used unless it's
+ * older than MatchState.maxAgeSeconds. After an auto the pose is kept up to date all through TeleOp, so a
+ * restart during the match starts from where the robot is.
  * A launcher fault cuts that launcher's power (jammed) or runs it open loop (encoder fault) until
  * the gunner retries it: the telemetry says which, and the LEDs flash LAUNCHER_FAULT meanwhile.
  * The flywheels idle at idleRPM until a launch is queued or firing, or the aim is on, then run at
@@ -80,8 +84,6 @@ public class CompetitionTeleOp extends OpMode {
     public static Alliance alliance = Alliance.RED;
     /** How long Options must be held to re-zero the field heading. */
     public static double reZeroHoldSeconds = 0.5;
-    /** A stick moved further than this cancels an auto-collect. */
-    public static double stickCancel = 0.2;
     /**
      * Flywheel speed while nothing needs a shot soon: no launch queued or firing, no Fire All, no
      * aim. Spinning up from here is quicker than from rest and the motors run cooler. Set it at or
@@ -104,6 +106,7 @@ public class CompetitionTeleOp extends OpMode {
 
     private Intake intake;
     CollectAssist collect;  // null when the drive is disabled
+    private final StickCancel stickCancel = new StickCancel();
 
     private Leds leds;
     private final ScoringPosition scoringPosition = new ScoringPosition();
@@ -122,10 +125,12 @@ public class CompetitionTeleOp extends OpMode {
     private boolean optionsWasDown = false, reZeroed = false;
     /** The rumbles, light bars and telemetry. */
     private CompetitionFeedback feedback;
-    /** Where the robot stopped after the auto, or null if none has run. */
-    private Pose autoPose;
-    /** The driver's INIT choice: start from where the auto finished (true) or the default (false). */
-    private boolean useSavedPose = true;
+    /** Where the robot stopped after the auto (or a TeleOp after it), or null if no auto has run. */
+    private Pose savedPose;
+    /** Start from savedPose (true) or the default (false). The driver can change it in INIT. */
+    private boolean useSavedPose;
+    /** This run follows an auto, so the saved pose is kept up to date in case of a restart. */
+    private boolean followsAuto = false;
     /** A launch or aim was scheduled this loop, before the flywheels' targets are set. */
     private boolean shotRequested = false;
 
@@ -136,8 +141,9 @@ public class CompetitionTeleOp extends OpMode {
         leds = new Leds(hardwareMap);
         if (MatchState.alliance() != null) alliance = MatchState.alliance();
         // Before the follower is made, which recalibrates the Pinpoint: the robot has to have stopped
-        autoPose = MatchState.restingPoseOr(hardwareMap, null);
-        follower = TeleOpDrive.createFollower(hardwareMap, autoPose != null ? autoPose : startingPose, status);
+        useSavedPose = followsAuto = MatchState.hasRecentPose();
+        savedPose = MatchState.restingPoseOr(hardwareMap, null);
+        follower = TeleOpDrive.createFollower(hardwareMap, savedPose != null ? savedPose : startingPose, status);
         drive = follower != null ? new TeleOpDrive(follower) : null;
         mixer = drive != null ? new DriveMixer(drive) : null;
 
@@ -194,10 +200,10 @@ public class CompetitionTeleOp extends OpMode {
         // A single | (not ||) so both gamepads are always checked: each ...WasPressed() call also
         // clears that button's "pressed" flag, and || would skip gamepad2's check when gamepad1's is true.
         if (gamepad1.triangleWasPressed() | gamepad2.triangleWasPressed()) useSavedPose = !useSavedPose;
-        if (autoPose != null) {
-            telemetry.addData("Start", useSavedPose ? "where the auto finished" : "the default pose");
+        if (savedPose != null) {
+            telemetry.addData("Start", useSavedPose ? MatchState.description() : "the default pose");
             telemetry.addData("Saved pose", String.format("%s, saved %.0f s ago (triangle switches)",
-                    autoPose, MatchState.ageSeconds()));
+                    savedPose, MatchState.ageSeconds()));
         } else {
             telemetry.addData("Start", "the default pose (no auto has run)");
         }
@@ -208,7 +214,8 @@ public class CompetitionTeleOp extends OpMode {
     @Override
     public void start() {
         if (follower != null) {
-            if (autoPose != null && useSavedPose) {
+            if (savedPose != null && useSavedPose) {
+                followsAuto = true;
                 // The Pinpoint has been tracking from the auto's finishing pose since INIT, so setting
                 // that again would lose any movement since (a push, or the last of the auto's turn)
                 follower.update();
@@ -220,6 +227,7 @@ public class CompetitionTeleOp extends OpMode {
         shooter.start();
         intake.allowDeploy();  // the intake stays stowed through INIT
         if (drive != null) {
+            drive.setAlliance(alliance);
             drive.start();
             Scheduler.schedule(manualTranslation, headingLock);
         }
@@ -240,6 +248,7 @@ public class CompetitionTeleOp extends OpMode {
                     scoringPosition.lastChance());
             collect.update(shooter.camera.findBalls(), alliance);
             drive.readDriver(gamepad1);
+            if (followsAuto) MatchState.saveFromTeleOp(alliance, pose);
         }
         readiness.update(shooter.camera, shooter.target());
         leds.showLauncherFault(shooter.hasFault());
@@ -299,21 +308,15 @@ public class CompetitionTeleOp extends OpMode {
                 // The driver's collect wins: it ends an aim (by priority) and drops queued launches
                 cancelLaunches(false);
                 Scheduler.schedule(collectCommand);
+                stickCancel.reset();
             }
-        } else if (collecting && sticksMoved()) {
+        } else if (collecting && stickCancel.isCancelling(gamepad1)) {
             collectCommand.cancel();
         }
-        if (aim != null && aim.isScheduled() && drive.driverTurning()) {
+        if (aim != null && aim.isScheduled() && drive.driverCancelsAim()) {
             aim.cancel();  // the driver takes the heading back; the gunner feels it
         }
-        if (gamepad1.rightTriggerWasPressed()) {
-            if (intakeIn.isScheduled()) {
-                intakeIn.cancel();
-                raiseCameraIfFree();
-            } else {
-                Scheduler.schedule(intakeIn);
-            }
-        }
+        if (gamepad1.rightTriggerWasPressed()) toggleIntake();
         if (gamepad1.leftTriggerWasPressed()) {
             // Cancel intake-in first, or it would deploy the intake again once the reject stows it
             if (intakeIn.isScheduled()) intakeIn.cancel();
@@ -326,6 +329,7 @@ public class CompetitionTeleOp extends OpMode {
         if (gamepad2.rightTriggerWasPressed()) toggleLaunch(pollenLaunch);
         if (gamepad2.leftTriggerWasPressed()) toggleLaunch(nectarLaunch);
         if (gamepad2.rightBumperWasPressed() && !fireAll.isScheduled()) {
+            cancelLaunches(true);  // it takes over from them, so nothing has gone wrong to rumble about
             Scheduler.schedule(fireAll);
             shotRequested = true;
         }
@@ -359,7 +363,20 @@ public class CompetitionTeleOp extends OpMode {
         feedback.launcherRetried();
     }
 
+    /** Deploy or stow the intake. During a collect, which is using it, this is for when the collect is over. */
+    private void toggleIntake() {
+        boolean deploy = !intakeIn.isScheduled();
+        if (deploy) {
+            if (rejectBall.isScheduled()) return;  // it's about to stow
+            Scheduler.schedule(intakeIn);
+        } else {
+            intakeIn.cancel();
+        }
+        if (collect != null) collect.setDeployedAfter(deploy);
+    }
+
     private void toggleLaunch(LaunchCommands.Launch launch) {
+        if (fireAll.isScheduled()) return;  // already firing both: a single launch would end it
         if (launch.isScheduled()) {
             gunnerCancel(launch);
         } else {
@@ -422,11 +439,6 @@ public class CompetitionTeleOp extends OpMode {
             }
         }
         optionsWasDown = gamepad1.options;
-    }
-
-    private boolean sticksMoved() {
-        return Math.abs(gamepad1.left_stick_x) > stickCancel || Math.abs(gamepad1.left_stick_y) > stickCancel
-                || Math.abs(gamepad1.right_stick_x) > stickCancel;
     }
 
     @Override

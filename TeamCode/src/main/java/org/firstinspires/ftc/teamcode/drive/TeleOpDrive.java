@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.vision.Alliance;
 
 import java.util.function.DoubleSupplier;
 
@@ -25,7 +26,8 @@ import java.util.function.DoubleSupplier;
  * Left stick translates, right stick turns. Releasing the right stick brakes the rotation and then
  * holds the heading the robot settled at. Circle toggles robot/field-centric.
  * Hold the left bumper for slow mode or the right bumper for sprint.
- * Optional auto-aim (startAiming) holds headings given by the OpMode until the driver turns.
+ * Optional auto-aim (startAiming) holds headings given by the OpMode until the driver turns the right
+ * stick past aimCancelTurn. Field-centric forward is away from our alliance's wall (setAlliance).
  * Gains are live-tunable from Panels.
  *
  * With useForesight, the heading lock works on where the robot would stop rather than where it is
@@ -66,6 +68,8 @@ public class TeleOpDrive {
 
     // Driver input tuning
     public static double turnDeadband = 0.05;
+    /** The right stick moved further than this cancels auto-aim. Above turnDeadband, so a light touch doesn't. */
+    public static double aimCancelTurn = 0.2;
     public static double turnScale = 1.0;
 
     // Speed scales: hold left bumper for slow, right bumper for sprint, neither or both for normal
@@ -92,7 +96,7 @@ public class TeleOpDrive {
     private DrivePowers powers = DrivePowers.zero();
     private double speed = normalSpeed;
     private double forwardInput, strafeInput, turnInput;
-    /** The heading that counts as "away from the driver" for field-centric (resetFieldHeading()). */
+    /** The heading that counts as "away from the driver" for field-centric (setAlliance(), resetFieldHeading()). */
     private double fieldHeadingOffset = 0.0;
 
     /**
@@ -129,6 +133,11 @@ public class TeleOpDrive {
         lockHeading();
     }
 
+    /** Set which way is "away from the driver" for field-centric: red's drivers face +x and blue's face -x. */
+    public void setAlliance(Alliance alliance) {
+        fieldHeadingOffset = alliance == Alliance.BLUE ? Math.PI : 0.0;
+    }
+
     /** Auto-aim: hold the headings update() is given until the driver turns. */
     public void startAiming() {
         headingState = HeadingState.AIMING;
@@ -148,12 +157,12 @@ public class TeleOpDrive {
      * Call every loop, after follower.update().
      *
      * @param aimHeading the field heading to hold while aiming; only asked for while aiming and the
-     *                   driver isn't turning
+     *                   driver isn't cancelling it
      */
     public void update(Gamepad gamepad, DoubleSupplier aimHeading) {
         readDriver(gamepad);
         double turn;
-        if (headingState == HeadingState.AIMING && !driverTurning()) {
+        if (headingState == HeadingState.AIMING && !driverCancelsAim()) {
             turn = aimHeading != null ? aimTurn(aimHeading.getAsDouble()) : lockTurn();
         } else {
             turn = driverTurn();
@@ -204,6 +213,11 @@ public class TeleOpDrive {
     /** Whether the driver is turning with the right stick this loop. */
     public boolean driverTurning() {
         return Math.abs(turnInput) > turnDeadband;
+    }
+
+    /** Whether the driver is turning the right stick far enough this loop to take over from auto-aim. */
+    public boolean driverCancelsAim() {
+        return Math.abs(turnInput) > aimCancelTurn;
     }
 
     /**

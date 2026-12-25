@@ -8,6 +8,7 @@ import com.pedropathing.utils.Angle;
 import com.qualcomm.robotcore.hardware.Gamepad;
 
 import org.firstinspires.ftc.teamcode.commands.LaunchCommands;
+import org.firstinspires.ftc.teamcode.helpers.Debounce;
 import org.firstinspires.ftc.teamcode.helpers.LightBar;
 import org.firstinspires.ftc.teamcode.launch.MovingShot;
 import org.firstinspires.ftc.teamcode.launch.Shooter;
@@ -30,12 +31,14 @@ public class CompetitionFeedback {
     public static int lockedRumbleMs = 300;
     public static int cancelledRumbleMs = 700;
     public static int collectOverRumbleMs = 300;
+    /** While moving, the aim can lose its lock for a moment. It only rumbles again after losing it for this long (s). */
+    public static double relockSeconds = 1.0;
 
     private final CompetitionTeleOp teleOp;
     private final LightBar driverLight, gunnerLight;
     private final TelemetryManager telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
     private String lastFeedback = "";
-    private boolean wasLocked = false;
+    private final Debounce aimLock = new Debounce();
 
     CompetitionFeedback(CompetitionTeleOp teleOp) {
         this.teleOp = teleOp;
@@ -82,9 +85,10 @@ public class CompetitionFeedback {
 
     /** Call at the end of every loop. */
     void update() {
-        boolean locked = isLocked();
-        if (locked && !wasLocked) rumble(teleOp.gamepad2, lockedRumbleMs, "Gunner: aim locked");
-        wasLocked = locked;
+        if (!isAiming()) aimLock.reset();  // a new aim's first lock always rumbles
+        if (aimLock.becameTrue(isLocked(), relockSeconds, System.nanoTime())) {
+            rumble(teleOp.gamepad2, lockedRumbleMs, "Gunner: aim locked");
+        }
         gunnerLight.show(gunnerColour());
         driverLight.show(driverColour());
         // Telemetry is only built when Panels is due to send it, to keep the loop fast

@@ -13,7 +13,6 @@ import org.firstinspires.ftc.teamcode.launch.MovingShot;
 import org.firstinspires.ftc.teamcode.vision.HiveAim;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -54,7 +53,7 @@ public final class DriveCommands {
     }
 
     /** Auto-aim: holds the aim heading (from HiveAim and MovingShot, updated every loop by the OpMode) until cancelled. */
-    public static class Aim implements Command {
+    public static class Aim extends CancellableCommand {
         private final TeleOpDrive drive;
         private final DriveMixer mixer;
         private final Follower follower;
@@ -72,6 +71,7 @@ public final class DriveCommands {
          */
         public Aim(TeleOpDrive drive, DriveMixer mixer, Follower follower, HiveAim hiveAim, MovingShot shot,
                    BooleanSupplier odometryAllowed, LimelightCamera camera, Consumer<EndCondition> onEnd) {
+            super(Requirements.HEADING);
             this.drive = drive;
             this.mixer = mixer;
             this.follower = follower;
@@ -89,11 +89,6 @@ public final class DriveCommands {
          */
         public boolean isLocked() {
             return isScheduled() && locked;
-        }
-
-        @Override
-        public Set<Object> requirements() {
-            return Set.of(Requirements.HEADING);
         }
 
         @Override

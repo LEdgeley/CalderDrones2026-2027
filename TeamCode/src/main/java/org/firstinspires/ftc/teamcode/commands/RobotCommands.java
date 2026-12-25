@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.commands;
 
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.behaviors.BlockedBehavior;
+import com.pedropathing.ivy.behaviors.ConflictBehavior;
 import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.ivy.behaviors.InterruptedBehavior;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -36,24 +37,64 @@ public final class RobotCommands {
     }
 
     /**
-     * The intake deployed and pulling in until cancelled, then stowed. Auto-collect suspends it, and
-     * it carries on afterwards. Cancel it before scheduling rejectBall, or it would deploy the intake
-     * again as soon as the reject has stowed it.
+     * The intake deployed and pulling in until cancelled, then stowed. It waits while an auto-collect
+     * runs, and carries on afterwards. Cancelling it during the collect leaves the intake to the collect:
+     * CollectAssist.setDeployedAfter() says what happens to it at the end. Cancel it before scheduling
+     * rejectBall, or it would deploy the intake again as soon as the reject has stowed it.
      */
     public static Command intakeIn(Intake intake) {
-        return Command.build()
-                .setStart(intake::deploy)
-                .setExecute(() -> {
-                    // After a suspension the intake may have been stowed or left rejecting
-                    if (intake.getState() != Intake.State.DEPLOYED) intake.deploy();
-                    intake.update();
-                })
-                .setEnd(end -> {
-                    if (end != EndCondition.SUSPENDED) intake.stow();
-                })
-                .requiring(Requirements.INTAKE)
-                .setPriority(Requirements.MANUAL)
-                .setInterruptedBehavior(InterruptedBehavior.SUSPEND);
+        return new IntakeIn(intake);
+    }
+
+    private static class IntakeIn extends CancellableCommand {
+        private final Intake intake;
+
+        IntakeIn(Intake intake) {
+            super(Requirements.INTAKE);
+            this.intake = intake;
+        }
+
+        @Override
+        public int priority() {
+            return Requirements.MANUAL;
+        }
+
+        @Override
+        public InterruptedBehavior interruptedBehavior() {
+            return InterruptedBehavior.SUSPEND;
+        }
+
+        @Override
+        public ConflictBehavior conflictBehavior() {
+            return ConflictBehavior.OVERRIDE;
+        }
+
+        @Override
+        public BlockedBehavior blockedBehavior() {
+            return BlockedBehavior.QUEUE;
+        }
+
+        @Override
+        public void start() {
+            intake.deploy();
+        }
+
+        @Override
+        public boolean done() {
+            return false;
+        }
+
+        @Override
+        public void execute() {
+            // After a suspension the intake may have been stowed or left rejecting
+            if (intake.getState() != Intake.State.DEPLOYED) intake.deploy();
+            intake.update();
+        }
+
+        @Override
+        public void end(EndCondition end) {
+            if (end != EndCondition.SUSPENDED && !isCancelledWhileWaiting()) intake.stow();
+        }
     }
 
     /**
