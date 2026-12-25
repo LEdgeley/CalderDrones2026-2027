@@ -46,6 +46,7 @@ Names are as they appear on the Driver Station. "Robot" means the real robot, "S
 | Driver Station name | Group | Class | Purpose | For |
 | --- | --- | --- | --- | --- |
 | Competition TeleOp | TeleOp | `CompetitionTeleOp` | Match TeleOp for two drivers (driver and gunner): drive, collect, launch, aim | Robot |
+| Practice TeleOp | TeleOp | `PracticeTeleOp` | Competition TeleOp with both drivers' controls on one gamepad, for practising alone | Robot, Sim |
 | More Than Driving Test | TeleOp | `MoreThanDrivingTestTeleOp` | The same launching and driving on one gamepad | Robot |
 | Driving Test | TeleOp | `DrivingTestTeleOp` | Drive controls only (`TeleOpDrive`) | Robot |
 | Test Auto | Autonomous | `TestAuto` | Drives path 1, aims at our HIVE and fires four Pollen | Robot |
@@ -127,6 +128,26 @@ INIT:
 - The start pose is where the robot stopped after the last auto. The auto saves its pose as it ends (`MatchState`), and INIT waits up to 1.5 s for the robot to stop, then reads the Pinpoint, which tracks the coasting between OpModes (`AutoHandover`). If the Pinpoint's pose is more than 36 in from the saved one, the saved one is used. If no auto has run, the default pose is used. Triangle on either gamepad switches between the auto's pose and the default; telemetry shows how old it is. With no press the auto's pose is used, unless it's older than `MatchState.maxAgeSeconds` (180 s).
 - After an auto, TeleOp keeps the saved pose up to date, so if it's restarted during the match it starts from where the robot is. With no auto before it, each run starts from the default pose.
 - The flywheels idle at `idleRPM` unless a launch, Fire All or aim is active.
+
+### Practice TeleOp
+
+Competition TeleOp for one driver: the same code, settings and rules, with everything on gamepad 1. INIT is the same too.
+
+| Button | Action |
+| --- | --- |
+| Left / right stick | Drive / turn (turning cancels the aim) |
+| Square | Auto-aim on or off |
+| R2 / L2 | Launch Pollen / Nectar, queued until ready. Press again to cancel |
+| Cross | Auto-collect. To cancel, press again, or let go of the sticks and then move one |
+| L1 / R1 held, auto-aim off | Crawl / sprint |
+| L1 / R1 held, auto-aim on | Shoot even if the camera can't confirm that the CELL is up / fire everything |
+| D-pad left / right | Intake deploy or stow / reject a ball |
+| D-pad up / down | Camera to shooting / collecting position |
+| Circle | Toggle field-centric and robot-centric |
+| Options held (0.5 s) | Re-zero the field heading |
+| Triangle | Cancel everything, and retry a launcher with a fault |
+
+A bumper keeps the job it had when it was pressed until it's let go, so turning the aim on during a sprint doesn't fire everything.
 
 ### More Than Driving Test
 
