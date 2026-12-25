@@ -41,6 +41,9 @@ import java.util.function.DoubleSupplier;
  * across SEARCHING, TURNING and DRIVING (and every trip back to SEARCHING), also gives up after
  * collectTimeoutSeconds, so Nectar that keeps getting in the way can't keep it going for ever.
  *
+ * setBallCost() changes which ball it goes for, and can rule some out (an auto that must keep to its
+ * own half of the field, for example).
+ *
  * While active it drives the follower with hold(), so the OpMode must not drive it as well.
  * Each camera image is used once, and its balls are turned into field positions with the robot's
  * pose when the image was captured (from the pose history), so the camera's latency doesn't put
@@ -74,6 +77,17 @@ public class CollectAssist {
     /** cos of the angle (60 degrees) between the line and straight at a wall, beyond which the robot slides along the wall. */
     private static final double MIN_COS_AT_WALL = 0.5;
 
+    /** How good a ball is to go for: the lowest cost is chosen. */
+    public interface BallCost {
+        /**
+         * @param robot the robot's pose now
+         * @param x     the ball's position on the field (Pedro inches)
+         * @param y     as x
+         * @return the cost, or Double.POSITIVE_INFINITY to leave the ball alone
+         */
+        double of(Pose robot, double x, double y);
+    }
+
     public enum State { IDLE, SEARCHING, TURNING, DRIVING, FINISHING }
 
     private final Follower follower;
@@ -98,6 +112,8 @@ public class CollectAssist {
     /** While DRIVING: the line's heading and its end (Pedro inches). */
     private double lineHeading, endX, endY;
     private int ballsSeen = 0;
+    /** Which ball to go for, or null for the nearest. */
+    private BallCost ballCost = null;
     /** Whether to leave the intake deployed at the end: it was when the collect started, or setDeployedAfter() said so. */
     private boolean deployedAfter = false;
 
@@ -113,6 +129,11 @@ public class CollectAssist {
         this.camera = camera;
         this.intake = intake;
         this.history = history;
+    }
+
+    /** Choose balls by this cost, rather than going for the nearest. null goes back to the nearest. */
+    public void setBallCost(BallCost cost) {
+        ballCost = cost;
     }
 
     /** Start a collect (ignored if the camera can't tilt down). */
@@ -287,12 +308,17 @@ public class CollectAssist {
         return (room - reach) / cos;
     }
 
-    /** Pick the nearest ball of ours that isn't blocked. False if there isn't one. */
+    /** Pick the nearest (or cheapest, with setBallCost) ball of ours that isn't blocked. False if there isn't one. */
     private boolean chooseTarget(List<FloorBall> balls, Alliance alliance, Pose pose) {
         FloorBall best = null;
+        double bestCost = Double.POSITIVE_INFINITY;
         for (FloorBall ball : balls) {
             if (!ball.isOurs(alliance) || isBlocked(ball, balls, alliance)) continue;
-            if (best == null || ball.distance() < best.distance()) best = ball;
+            double cost = cost(ball, pose);
+            if (cost < bestCost) {
+                best = ball;
+                bestCost = cost;
+            }
         }
         if (best == null) return false;
         targetKind = best.kind;
@@ -304,8 +330,8 @@ public class CollectAssist {
 
     /**
      * Update the target's position from a new frame, if it's in view. False if their Nectar is now in
-     * the way of it. If the target isn't in view (e.g. it has passed under the camera) its last known
-     * position is kept.
+     * the way of it, or it has rolled somewhere the ball cost rules out. If the target isn't in view
+     * (e.g. it has passed under the camera) its last known position is kept.
      */
     private boolean trackTarget(List<FloorBall> balls, Alliance alliance, Pose pose) {
         FloorBall match = null;
@@ -320,11 +346,18 @@ public class CollectAssist {
             }
         }
         if (match == null) return true;
-        if (isBlocked(match, balls, alliance)) return false;
+        if (isBlocked(match, balls, alliance) || cost(match, pose) == Double.POSITIVE_INFINITY) return false;
         double[] field = toField(match, pose);
         targetX = field[0];
         targetY = field[1];
         return true;
+    }
+
+    /** seenFrom: where the robot was when the image was captured. */
+    private double cost(FloorBall ball, Pose seenFrom) {
+        if (ballCost == null) return ball.distance();
+        double[] field = toField(ball, seenFrom);
+        return ballCost.of(follower.pose(), field[0], field[1]);
     }
 
     /** Is any of their Nectar nearer than the ball and within half a robot width of the line to it? */

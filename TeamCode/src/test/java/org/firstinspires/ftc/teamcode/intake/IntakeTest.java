@@ -271,4 +271,20 @@ public class IntakeTest {
         bare.stow();
         assertFalse(bare.hasPickedUp());
     }
+
+    @Test
+    public void countsEachPickupOnceAndKeepsCountingAfterAnotherDeploy() {
+        intake.allowDeploy();
+        intake.deploy();
+        step(0.4, 1000);
+        step(0.02, 1000);
+        for (int ball = 1; ball <= 2; ball++) {
+            for (int i = 0; i < 10; i++) step(0.02, 700);  // one long dip
+            assertEquals(ball, intake.pickupCount());
+            step(0.02, 1000);
+        }
+        intake.deploy();
+        assertFalse(intake.hasPickedUp());
+        assertEquals(2, intake.pickupCount());
+    }
 }
