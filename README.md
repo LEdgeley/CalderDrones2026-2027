@@ -110,11 +110,16 @@ Gamepad 1 is the driver and gamepad 2 the gunner.
 
 | Gunner (gamepad 2) | Action |
 | --- | --- |
-| R2 / L2 | Launch Pollen / Nectar. The launch is queued until the launcher is ready. Press again to cancel |
-| R1 held | Fire everything |
+| R2 / L2 | Launch Pollen / Nectar. The launch is queued until the launcher is ready and the camera confirms that the CELL is up. Press again to cancel. It's cancelled, with a long rumble, if the camera sees that the CELL is down or the HIVE is tipping, or can't confirm the CELL is up for 3 s (`LaunchCommands.maxUnsureSeconds`) |
+| R1 held | Fire everything. Pauses while the CELL isn't confirmed up |
+| L1 held | Shoot even if the camera can't confirm that the CELL is up, for example if another robot is blocking its view |
 | Square | Auto-aim on or off. Launches wait for the aim lock when auto-aim is on. If no tags are seen for 0.75 s, it locks on odometry's heading. It allows for the robot's movement, so you can shoot while driving steadily. A launch on the move waits until both balls have at least a 90% chance of scoring (`MovingShot.minChance` in Panels), so if it doesn't go, slow down or stop. `MovingShot.enabled` turns it off |
 | D-pad up / down | Camera to shooting / collecting position |
 | Triangle | Retry a launcher with a fault. A jam cuts its power, and a dead encoder runs it open loop, until it's retried; telemetry shows the fault and the LEDs flash violet |
+
+The LEDs show how good the robot's position is for scoring: steady once the camera confirms that the CELL is up, and blinking before then. They're red if the CELL is down, or if the aim has locked and the camera still can't see that it's up.
+
+Which CELL is up comes from the HIVE's tilt, worked out from all of its AprilTags in view (`HiveTracker`). The Limelight has to send the tags' corners for that. Without them it uses each tag's own 3D pose, which is less reliable. If the Limelight is missing from the configuration, launches aren't held back.
 
 INIT:
 

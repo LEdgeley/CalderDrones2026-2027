@@ -18,7 +18,9 @@ public enum RobotState {
     /** No shot possible from here. */
     NO_SHOT(BlinkinPattern.RED),
     /** Flashed while a launcher has a fault (Flywheel.Health). Not white: all 78 LEDs white is near the 5 A limit. */
-    LAUNCHER_FAULT(BlinkinPattern.VIOLET);
+    LAUNCHER_FAULT(BlinkinPattern.VIOLET),
+    /** Dark, for the gaps in a blinking state. */
+    OFF(BlinkinPattern.BLACK);
 
     public final BlinkinPattern pattern;
 

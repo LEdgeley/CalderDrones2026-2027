@@ -28,7 +28,9 @@ import org.firstinspires.ftc.teamcode.launch.ScoringPosition;
 import org.firstinspires.ftc.teamcode.launch.Shooter;
 import org.firstinspires.ftc.teamcode.launch.ShotQuality;
 import org.firstinspires.ftc.teamcode.leds.Leds;
+import org.firstinspires.ftc.teamcode.leds.RobotState;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
+import org.firstinspires.ftc.teamcode.vision.HiveTracker;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 /**
@@ -44,12 +46,18 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  *   R2 / L2          Launch Pollen / Nectar: queued until ready (again cancels)
  *   R1 held          Fire everything             Square       Auto-aim on/off
  *   D-pad up / down  Camera to shooting / collecting
+ *   L1 held          Shoot even if the camera can't confirm that the CELL is up
  *   Triangle         Retry a launcher with a fault (jammed, or its encoder reading nothing)
  * Launches (R2 / L2 / R1) also wait for the aim to lock while auto-aim is on; with it off the
  * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect. If the
  * camera sees no tags for ShotReadiness.tagWaitSeconds (or has failed), the aim and the flywheels
  * go by odometry instead. Auto-aim allows for the robot's movement (MovingShot), so the driver can
  * keep driving: it holds launches back while the robot is changing speed or a moving shot is likely to miss.
+ * Launches also wait until the camera confirms that the CELL is up (HiveTracker). R2 / L2's are
+ * dropped, with a rumble, if it sees the CELL down or the HIVE tipping, or can't confirm it for
+ * LaunchCommands.maxUnsureSeconds; R1's pause. If the Limelight is missing this isn't checked. The LEDs
+ * show how good the position is: steady with the CELL confirmed up, blinking before the camera has
+ * confirmed it, and red if the CELL is down or the aim has locked without seeing that it's up.
  * During INIT, d-pad left / right on either pad picks red / blue (the last auto's alliance if one ran).
  * Triangle on either pad switches between the last auto's finishing pose and the default starting
  * pose; the telemetry shows how old the saved pose is. With no press the saved pose is used,
@@ -155,9 +163,10 @@ public class CompetitionTeleOp extends OpMode {
         LaunchCommands.Conditions conditions = new LaunchCommands.Conditions(shooter.camera, readiness,
                 () -> collectCommand != null && collectCommand.isScheduled(),
                 // Read the field, as aim is made below. Not aiming means the gunner is aiming by hand.
-                () -> aim == null || !aim.isScheduled() || aim.isLocked());
-        pollenLaunch = new LaunchCommands.Launch(shooter.pollen, conditions, this::gunnerCommandEnded);
-        nectarLaunch = new LaunchCommands.Launch(shooter.nectar, conditions, this::gunnerCommandEnded);
+                () -> aim == null || !aim.isScheduled() || aim.isLocked(),
+                () -> gamepad2.left_bumper ? HiveTracker.Status.UP : cellStatus());
+        pollenLaunch = new LaunchCommands.Launch(shooter.pollen, conditions, this::gunnerCommandEnded, feedback::launchDropped);
+        nectarLaunch = new LaunchCommands.Launch(shooter.nectar, conditions, this::gunnerCommandEnded, feedback::launchDropped);
         fireAll = new LaunchCommands.FireAll(conditions, () -> gamepad2.right_bumper, shooter.pollen, shooter.nectar);
 
         intakeIn = RobotCommands.intakeIn(intake);
@@ -226,7 +235,7 @@ public class CompetitionTeleOp extends OpMode {
 
         if (pose != null) {
             shotQuality = scoringPosition.update(alliance, pose.x(), pose.y());
-            leds.setState(shotQuality.ledState);
+            showShotQuality();
             movingShot.update(shooter.aim.aimPoint(alliance, pose), shooter.heading(), pose, follower.velocity(),
                     scoringPosition.lastChance());
             collect.update(shooter.camera.findBalls(), alliance);
@@ -245,6 +254,24 @@ public class CompetitionTeleOp extends OpMode {
         if (mixer != null) mixer.flush();
         if (drawOnField) FieldDrawing.draw(follower);
         feedback.update();
+    }
+
+    /** Whether the CELL a shot would go at is up. With no Limelight nothing could confirm it, so it's taken to be. */
+    HiveTracker.Status cellStatus() {
+        return shooter.camera.isAvailable() ? shooter.cellStatus() : HiveTracker.Status.UP;
+    }
+
+    /** The LEDs: how good the position is, as far as the camera can tell that the CELL is up. */
+    private void showShotQuality() {
+        HiveTracker.Status cell = cellStatus();
+        // Aimed at the CELL and still not seeing that it's up
+        boolean aimedButUnsure = cell == HiveTracker.Status.UNSURE && aim.isLocked();
+        if (cell == HiveTracker.Status.DOWN || aimedButUnsure) {
+            leds.setState(RobotState.NO_SHOT);
+        } else {
+            boolean blink = cell == HiveTracker.Status.UNSURE && shotQuality != ShotQuality.NONE;
+            leds.setState(shotQuality.ledState, blink);
+        }
     }
 
     /** Shooting RPM when a shot is wanted or likely (queued, firing or aiming), else idleRPM. */

@@ -8,6 +8,7 @@ import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.ivy.behaviors.InterruptedBehavior;
 
 import org.firstinspires.ftc.teamcode.launch.BallLauncher;
+import org.firstinspires.ftc.teamcode.vision.HiveTracker;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 import java.util.Arrays;
@@ -15,19 +16,27 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Launching. A launch waits until it can shoot well and then feeds once: no auto-collect is running
  * (one that is has the camera down), the camera is up with a distance (ShotReadiness), the aim is
  * locked if auto-aim is on (so a shot never leaves while the robot is still turning; with auto-aim
- * off the gunner is aiming by hand and nothing is checked), and the flywheel is at that distance's
- * RPM. The OpMode sets the flywheels' RPM every loop. Each launch claims its launcher's Gate, so a
+ * off the gunner is aiming by hand and nothing is checked), the CELL is confirmed up (HiveTracker),
+ * and the flywheel is at that distance's RPM. A single launch is dropped if the camera sees that the
+ * CELL is down or tipping, or if it can't be confirmed up for maxUnsureSeconds. Fire All just pauses.
+ * The OpMode sets the flywheels' RPM every loop. Each launch claims its launcher's Gate, so a
  * launcher only has one launch at a time.
  */
 @Configurable
 public final class LaunchCommands {
     /** Fire everything: after a feed, each launcher waits this long before its next (for the gate and the next ball). */
     public static double fireAllIntervalMs = 300;
+    /**
+     * A queued launch with the aim ready is dropped after this long (seconds) without the CELL being
+     * confirmed up, so that it can't go off much later when nobody expects it.
+     */
+    public static double maxUnsureSeconds = 3.0;
 
     private LaunchCommands() {
     }
@@ -38,22 +47,20 @@ public final class LaunchCommands {
         final ShotReadiness readiness;
         final BooleanSupplier collecting;
         final BooleanSupplier aimReady;
-
-        /** No aim check: the gunner is always aiming by hand. */
-        public Conditions(LimelightCamera camera, ShotReadiness readiness, BooleanSupplier collecting) {
-            this(camera, readiness, collecting, () -> true);
-        }
+        final Supplier<HiveTracker.Status> cell;
 
         /**
          * aimReady says whether the aim allows a shot: true when auto-aim is off (the gunner is
-         * aiming by hand) or locked, false while it is still turning.
+         * aiming by hand) or locked, false while it is still turning. cell says whether the CELL
+         * a shot would go at is up.
          */
         public Conditions(LimelightCamera camera, ShotReadiness readiness, BooleanSupplier collecting,
-                          BooleanSupplier aimReady) {
+                          BooleanSupplier aimReady, Supplier<HiveTracker.Status> cell) {
             this.camera = camera;
             this.readiness = readiness;
             this.collecting = collecting;
             this.aimReady = aimReady;
+            this.cell = cell;
         }
 
         /** Ask for the camera up (unless a collect has it down) and say whether a shot can go. */
@@ -61,7 +68,17 @@ public final class LaunchCommands {
             if (collecting.getAsBoolean()) return false;
             if (!aimReady.getAsBoolean()) return false;
             camera.setMode(LimelightCamera.Mode.TAGS);
-            return readiness.isReady();
+            return cell.get() == HiveTracker.Status.UP && readiness.isReady();
+        }
+
+        /** Whether the camera can see that the CELL is down, or that the HIVE is tipping. */
+        boolean cellDown() {
+            return cell.get() == HiveTracker.Status.DOWN;
+        }
+
+        /** Whether a shot could be aimed now, but the CELL isn't confirmed up. */
+        boolean cellUnsure() {
+            return !collecting.getAsBoolean() && aimReady.getAsBoolean() && cell.get() == HiveTracker.Status.UNSURE;
         }
     }
 
@@ -70,17 +87,29 @@ public final class LaunchCommands {
         private final BallLauncher launcher;
         private final Conditions conditions;
         private final Consumer<EndCondition> onEnd;
-        private boolean fed;
+        private final Consumer<String> onDropped;
+        private boolean fed, dropped;
+        /** Since when it has only been unsure of the CELL (System.nanoTime()), while unsure is true. */
+        private long unsureSinceNanos;
+        private boolean unsure;
 
-        public Launch(BallLauncher launcher, Conditions conditions, Consumer<EndCondition> onEnd) {
+        /** onDropped is told why, if the launch is given up because of the HIVE. */
+        public Launch(BallLauncher launcher, Conditions conditions, Consumer<EndCondition> onEnd,
+                      Consumer<String> onDropped) {
             this.launcher = launcher;
             this.conditions = conditions;
             this.onEnd = onEnd;
+            this.onDropped = onDropped;
         }
 
         /** Scheduled but not fed yet. */
         public boolean isWaiting() {
             return isScheduled() && !fed;
+        }
+
+        /** Waiting, with the aim ready, for the camera to confirm that the CELL is up. */
+        public boolean isWaitingForCell() {
+            return isWaiting() && unsure;
         }
 
         @Override
@@ -111,20 +140,45 @@ public final class LaunchCommands {
         @Override
         public void start() {
             fed = false;
+            dropped = false;
+            unsure = false;
         }
 
         @Override
         public boolean done() {
-            return fed && !launcher.gate.isOpen();
+            return dropped || (fed && !launcher.gate.isOpen());
         }
 
         @Override
         public void execute() {
-            if (fed) return;
+            execute(System.nanoTime());
+        }
+
+        /** As execute(), with the time given, so tests can control it. */
+        void execute(long nowNanos) {
+            if (fed || dropped) return;
+            if (conditions.cellDown()) {
+                drop("the CELL is down or tipping");
+                return;
+            }
+            if (!conditions.cellUnsure()) {
+                unsure = false;
+            } else if (!unsure) {
+                unsure = true;
+                unsureSinceNanos = nowNanos;
+            } else if ((nowNanos - unsureSinceNanos) / 1e9 > maxUnsureSeconds) {
+                drop("the camera can't see that the CELL is up");
+                return;
+            }
             if (conditions.ready() && launcher.isReady()) {
                 launcher.fire();
                 fed = true;
             }
+        }
+
+        private void drop(String why) {
+            dropped = true;
+            onDropped.accept(why);
         }
 
         @Override
@@ -133,7 +187,7 @@ public final class LaunchCommands {
         }
     }
 
-    /** Fire everything: feeds each launcher whenever it's ready, until held() goes false. */
+    /** Fire everything: feeds each launcher whenever it's ready, until held() goes false. Pauses while the CELL isn't up. */
     public static class FireAll implements Command {
         private final BallLauncher[] launchers;
         private final Conditions conditions;

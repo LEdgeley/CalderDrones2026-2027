@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.launch.MovingShot;
 import org.firstinspires.ftc.teamcode.launch.Shooter;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveTarget;
+import org.firstinspires.ftc.teamcode.vision.HiveTracker;
 
 /**
  * What Competition TeleOp tells its drivers: the gamepads' rumbles and light bars, and the telemetry.
@@ -54,6 +55,10 @@ public class CompetitionFeedback {
 
     void gunnerCancelled() {
         rumble(teleOp.gamepad2, cancelledRumbleMs, "Gunner: cancelled");
+    }
+
+    void launchDropped(String why) {
+        rumble(teleOp.gamepad2, cancelledRumbleMs, "Gunner: launch cancelled, " + why);
     }
 
     void collectOver() {
@@ -150,7 +155,9 @@ public class CompetitionFeedback {
         telemetryM.addData("Shot Distance", !teleOp.readiness.isReady() ? "waiting" : target != null ? "tags"
                 : shooter.aim.shotPoint(isAiming()) != null ? "tags seen earlier" : "odometry");
         telemetryM.addData("Last Feedback", lastFeedback);
-        telemetryM.addData("Shot Position", teleOp.shotQuality);
+        telemetryM.addData("Shot Position", teleOp.shotQuality
+                + (teleOp.cellStatus() == HiveTracker.Status.UP ? "" : " (CELL not confirmed up)"));
+        telemetryM.addData("HIVE", shooter.hive.describe());
         telemetryM.addData("Tags Seen", target != null ? target.tagCount : 0);
         if (teleOp.collect != null) teleOp.collect.addTelemetry(telemetryM);
         if (teleOp.drive != null) teleOp.drive.addTelemetry(telemetryM);
@@ -160,6 +167,7 @@ public class CompetitionFeedback {
     }
 
     private static String launchState(LaunchCommands.Launch launch) {
+        if (launch.isWaitingForCell()) return "QUEUED (can't see that the CELL is up)";
         return launch.isWaiting() ? "QUEUED" : launch.isScheduled() ? "FIRING" : "IDLE";
     }
 }
