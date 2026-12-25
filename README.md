@@ -33,7 +33,7 @@ Packages under `teamcode/`:
 | `launch` | `Shooter` (both launchers, the gates, the camera and the aim, shared by every OpMode that shoots), RPM tables, the flight model, shooting while moving, scoring positions and shot quality |
 | `leds` | `Leds` (REV Blinkin) and `RobotState` |
 | `multilimelight` | Lets the Control Hub use two Limelights at once. Copied unchanged from [LEdgeley/ftc-multi-limelight](https://github.com/LEdgeley/ftc-multi-limelight): change it there and copy it across, so the two stay in sync |
-| `opmodes` | `auto` (the Looping Autos and `TestAuto`) and `teleop` (Competition, test and tuning OpModes) |
+| `opmodes` | `auto` (`ImprovedAuto`, `TestAuto` and the Looping Autos) and `teleop` (Competition, test and tuning OpModes) |
 | `pedro` | Pedro Pathing `Constants` (drivetrain, localizer, Foresight) and `Tuning`, the tuner entry points; `pedro/procedures` holds the tuner procedures |
 | `vision` | `LimelightCamera`, `HiveTarget`, `HiveAim`, `LimelightConstants`, `FloorBall`, `PoseHistory` |
 
@@ -50,6 +50,7 @@ Names are as they appear on the Driver Station. "Robot" means the real robot, "S
 | More Than Driving Test | TeleOp | `MoreThanDrivingTestTeleOp` | The same launching and driving on one gamepad | Robot |
 | Driving Test | TeleOp | `DrivingTestTeleOp` | Drive controls only (`TeleOpDrive`) | Robot |
 | Test Auto | Autonomous | `TestAuto` | Drives path 1, aims at our HIVE and fires four Pollen | Robot |
+| Improved Auto | Autonomous | `ImprovedAuto` | Red only, from Test Auto's start. Shoots the preloads, collects the spill, shoots at the scoring CELL, collects from the scoring wall's FLOWER, shoots again and parks. Never enters blue's half (`RedHalf`) | Robot |
 | SIM Red 1 Looping Auto | Sim | `Red1LoopingAuto` | Sim-only stress test: loops collect and shoot with no drivers | Sim |
 | SIM Red 2 Looping Auto | Sim | `Red2LoopingAuto` | As above, Red 2 station | Sim |
 | SIM Blue 1 Looping Auto | Sim | `Blue1LoopingAuto` | As above, Blue 1 station | Sim |

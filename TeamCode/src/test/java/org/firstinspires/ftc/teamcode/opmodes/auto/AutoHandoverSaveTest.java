@@ -34,12 +34,14 @@ public class AutoHandoverSaveTest {
 
     private final boolean testAutoDraws = TestAuto.drawOnField;
     private final boolean loopingAutoDraws = LoopingAuto.drawOnField;
+    private final boolean improvedAutoDraws = ImprovedAuto.drawOnField;
 
     @Before
     public void setUp() {
         MatchState.clear();
         TestAuto.drawOnField = false;
         LoopingAuto.drawOnField = false;
+        ImprovedAuto.drawOnField = false;
     }
 
     @After
@@ -49,6 +51,7 @@ public class AutoHandoverSaveTest {
         Scheduler.reset();
         TestAuto.drawOnField = testAutoDraws;
         LoopingAuto.drawOnField = loopingAutoDraws;
+        ImprovedAuto.drawOnField = improvedAutoDraws;
     }
 
     @Test
@@ -77,6 +80,20 @@ public class AutoHandoverSaveTest {
         run(new Blue1LoopingAuto(), true);
         assertEquals(END, MatchState.pose());
         assertEquals(Alliance.BLUE, MatchState.alliance());
+    }
+
+    @Test
+    public void improvedAutoCancelledInInitSavesNothing() throws Exception {
+        run(new ImprovedAuto(), false);
+        assertNull(MatchState.pose());
+        assertNull(MatchState.alliance());
+    }
+
+    @Test
+    public void improvedAutoSavesOnceStarted() throws Exception {
+        run(new ImprovedAuto(), true);
+        assertEquals(END, MatchState.pose());
+        assertEquals(Alliance.RED, MatchState.alliance());
     }
 
     /** Runs the auto with no hardware, stopping it in INIT or (if started) in its first loop. */

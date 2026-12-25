@@ -262,4 +262,19 @@ public class CollectAssistTest {
         step(0.02, null);
         assertTrue(end[0] > 60 + Units.metresToInches(1.0));
     }
+
+    @Test
+    public void aBallCostChoosesTheBallAndCanRuleSomeOut() {
+        // Only balls to the left (+Y), however much nearer the others are
+        assist.setBallCost((robot, x, y) -> y > 0 ? x : Double.POSITIVE_INFINITY);
+        assist.start();
+        step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {0.5, -0.1}));
+        assertEquals(CollectAssist.State.SEARCHING, assist.getState());
+        step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {0.5, -0.1}, FloorBall.Kind.POLLEN, new double[] {1.0, 0.02}));
+        step(0.1, null);
+        assertEquals(CollectAssist.State.DRIVING, assist.getState());
+        // It rolls to where it's ruled out, so it's dropped
+        step(0.1, newFrame(FloorBall.Kind.POLLEN, new double[] {1.0, -0.02}));
+        assertEquals(CollectAssist.State.SEARCHING, assist.getState());
+    }
 }

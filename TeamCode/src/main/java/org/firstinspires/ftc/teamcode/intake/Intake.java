@@ -106,6 +106,8 @@ public class Intake {
     private double dipStartedAt = 0;        // clock time the current dip began
     private boolean dipping = false;
     private boolean pickedUp = false;
+    private boolean dipCounted = false;     // the current dip has been counted as a pickup
+    private int pickups = 0;                // since the OpMode began
     private double rpm = 0;                 // corrected for the battery, like baselineRpm
     private double baselineRpm = Double.NaN;  // NaN until the first reading after startup
 
@@ -214,9 +216,14 @@ public class Intake {
         if (rpm < dipLimit) {
             if (!dipping) {
                 dipping = true;
+                dipCounted = false;
                 dipStartedAt = now;
             }
-            if ((now - dipStartedAt) * 1000 >= pickupHoldMs) pickedUp = true;
+            if (!dipCounted && (now - dipStartedAt) * 1000 >= pickupHoldMs) {
+                pickedUp = true;
+                dipCounted = true;
+                pickups++;
+            }
         } else {
             dipping = false;
             // Only follow the speed while the wheels spin freely, so a dip doesn't drag the baseline down
@@ -228,6 +235,14 @@ public class Intake {
     /** Whether a ball has been picked up since the last deploy(). */
     public boolean hasPickedUp() {
         return pickedUp;
+    }
+
+    /**
+     * How many balls have been picked up since the OpMode began. deploy() doesn't reset it, so compare
+     * it with an earlier value. Two balls that go in together make one dip, and count as one.
+     */
+    public int pickupCount() {
+        return pickups;
     }
 
     /** The motor's speed at the last update(), corrected to a 12 V battery. */
