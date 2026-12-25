@@ -8,6 +8,7 @@ import com.pedropathing.ivy.behaviors.EndCondition;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.commands.DriveCommands;
@@ -73,7 +74,7 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  *
  * The rules between the two (who wins, who waits) come from the Ivy commands' requirements and
  * priorities (commands.Requirements), plus the few in rules() below. What the drivers feel and see
- * back is in CompetitionFeedback. More Than Driving Test is the one-gamepad version.
+ * back is in CompetitionFeedback. The buttons are in CompetitionControls. PracticeTeleOp is this on one gamepad.
  */
 @TeleOp(name = "Competition TeleOp", group = "TeleOp")
 @Configurable
@@ -99,6 +100,7 @@ public class CompetitionTeleOp extends OpMode {
     Follower follower;  // null (and drive too) when a drive device is missing
     TeleOpDrive drive;
     private DriveMixer mixer;
+    private CompetitionControls controls;
 
     Shooter shooter;
     MovingShot movingShot;
@@ -165,15 +167,26 @@ public class CompetitionTeleOp extends OpMode {
         telemetry.update();
     }
 
+    /** Which button does what. PracticeTeleOp has them all on gamepad 1. */
+    CompetitionControls createControls() {
+        return new CompetitionControls(gamepad1, gamepad2);
+    }
+
+    /** The gamepad that feels what happens to the aim and launches. */
+    Gamepad gunnerGamepad() {
+        return gamepad2;
+    }
+
     private void buildCommands() {
+        controls = createControls();
         LaunchCommands.Conditions conditions = new LaunchCommands.Conditions(shooter.camera, readiness,
                 () -> collectCommand != null && collectCommand.isScheduled(),
                 // Read the field, as aim is made below. Not aiming means the gunner is aiming by hand.
                 () -> aim == null || !aim.isScheduled() || aim.isLocked(),
-                () -> gamepad2.left_bumper ? HiveTracker.Status.UP : cellStatus());
+                () -> controls.shootAnywayHeld() ? HiveTracker.Status.UP : cellStatus());
         pollenLaunch = new LaunchCommands.Launch(shooter.pollen, conditions, this::gunnerCommandEnded, feedback::launchDropped);
         nectarLaunch = new LaunchCommands.Launch(shooter.nectar, conditions, this::gunnerCommandEnded, feedback::launchDropped);
-        fireAll = new LaunchCommands.FireAll(conditions, () -> gamepad2.right_bumper, shooter.pollen, shooter.nectar);
+        fireAll = new LaunchCommands.FireAll(conditions, controls::fireAllHeld, shooter.pollen, shooter.nectar);
 
         intakeIn = RobotCommands.intakeIn(intake);
         rejectBall = RobotCommands.rejectBall(intake);
@@ -236,6 +249,7 @@ public class CompetitionTeleOp extends OpMode {
     @Override
     public void loop() {
         bulkCache.clear();
+        controls.update(aim != null && aim.isScheduled());
         if (follower != null) follower.update();
         Pose pose = follower != null ? follower.pose() : null;
         // Every loop, so the aim and collect have the robot's recent poses when they start
@@ -247,7 +261,7 @@ public class CompetitionTeleOp extends OpMode {
             movingShot.update(shooter.aim.aimPoint(alliance, pose), shooter.heading(), pose, follower.velocity(),
                     scoringPosition.lastChance());
             collect.update(shooter.camera.findBalls(), alliance);
-            drive.readDriver(gamepad1);
+            drive.readDriver(gamepad1, controls.crawlHeld(), controls.sprintHeld());
             if (followsAuto) MatchState.saveFromTeleOp(alliance, pose);
         }
         readiness.update(shooter.camera, shooter.target());
@@ -301,7 +315,7 @@ public class CompetitionTeleOp extends OpMode {
         boolean collecting = collectCommand != null && collectCommand.isScheduled();
 
         // Driver
-        if (collectCommand != null && gamepad1.crossWasPressed()) {
+        if (collectCommand != null && controls.collectPressed()) {
             if (collecting) {
                 collectCommand.cancel();
             } else {
@@ -316,24 +330,24 @@ public class CompetitionTeleOp extends OpMode {
         if (aim != null && aim.isScheduled() && drive.driverCancelsAim()) {
             aim.cancel();  // the driver takes the heading back; the gunner feels it
         }
-        if (gamepad1.rightTriggerWasPressed()) toggleIntake();
-        if (gamepad1.leftTriggerWasPressed()) {
+        if (controls.intakePressed()) toggleIntake();
+        if (controls.rejectPressed()) {
             // Cancel intake-in first, or it would deploy the intake again once the reject stows it
             if (intakeIn.isScheduled()) intakeIn.cancel();
             Scheduler.schedule(rejectBall);
         }
-        if (gamepad1.triangleWasPressed()) cancelEverything();
+        if (controls.cancelEverythingPressed()) cancelEverything();
         reZeroHeading();
 
         // Gunner
-        if (gamepad2.rightTriggerWasPressed()) toggleLaunch(pollenLaunch);
-        if (gamepad2.leftTriggerWasPressed()) toggleLaunch(nectarLaunch);
-        if (gamepad2.rightBumperWasPressed() && !fireAll.isScheduled()) {
+        if (controls.launchPollenPressed()) toggleLaunch(pollenLaunch);
+        if (controls.launchNectarPressed()) toggleLaunch(nectarLaunch);
+        if (controls.fireAllPressed() && !fireAll.isScheduled()) {
             cancelLaunches(true);  // it takes over from them, so nothing has gone wrong to rumble about
             Scheduler.schedule(fireAll);
             shotRequested = true;
         }
-        if (aim != null && gamepad2.squareWasPressed()) {
+        if (aim != null && controls.aimPressed()) {
             if (aim.isScheduled()) {
                 gunnerCancel(aim);
             } else {
@@ -341,9 +355,9 @@ public class CompetitionTeleOp extends OpMode {
                 shotRequested = true;
             }
         }
-        if (gamepad2.triangleWasPressed()) retryFaultedLaunchers();
-        if (gamepad2.dpadUpWasPressed()) Scheduler.schedule(cameraUp);  // ends a collect (higher priority)
-        if (gamepad2.dpadDownWasPressed()) {
+        if (controls.retryLaunchersPressed()) retryFaultedLaunchers();
+        if (controls.cameraUpPressed()) Scheduler.schedule(cameraUp);  // ends a collect (higher priority)
+        if (controls.cameraDownPressed()) {
             // Lowering it cancels the gunner's own aim and launches
             if (aim != null && aim.isScheduled()) gunnerCancel(aim);
             cancelLaunches(true);

@@ -180,6 +180,11 @@ public class TeleOpDrive {
 
     /** Read the driver's sticks, bumpers and circle (robot/field-centric) for this loop. */
     public void readDriver(Gamepad gamepad) {
+        readDriver(gamepad, gamepad.left_bumper, gamepad.right_bumper);
+    }
+
+    /** As readDriver(gamepad), for an OpMode where the bumpers aren't always crawl and sprint. */
+    public void readDriver(Gamepad gamepad, boolean slow, boolean sprint) {
         if (gamepad.circleWasPressed()) {
             fieldCentric = !fieldCentric;
         }
@@ -187,10 +192,10 @@ public class TeleOpDrive {
         heading = follower.pose().heading();
         angularVelocity = follower.twist().omega;
 
-        if (gamepad.left_bumper && !gamepad.right_bumper) {
+        if (slow && !sprint) {
             speedMode = "Slow";
             speed = slowSpeed;
-        } else if (gamepad.right_bumper && !gamepad.left_bumper) {
+        } else if (sprint && !slow) {
             speedMode = "Sprint";
             speed = sprintSpeed;
         } else {

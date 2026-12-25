@@ -22,7 +22,8 @@ import org.firstinspires.ftc.teamcode.vision.HiveTracker;
  *
  * Light bars: the gunner's shows the aim (blue-green turning, green locked) and launches (orange
  * waiting), the driver's the collect (purple), a reject (red-orange) and the intake (green-blue).
- * With nothing going on they're the alliance's colour, dimmed.
+ * With nothing going on they're the alliance's colour, dimmed. On one gamepad (Practice TeleOp) it shows the
+ * gunner's when there is any, else the driver's.
  */
 @Configurable
 public class CompetitionFeedback {
@@ -35,7 +36,8 @@ public class CompetitionFeedback {
     public static double relockSeconds = 1.0;
 
     private final CompetitionTeleOp teleOp;
-    private final LightBar driverLight, gunnerLight;
+    private final Gamepad gunner;
+    private final LightBar driverLight, gunnerLight;  // the same one with one gamepad
     private final TelemetryManager telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
     private String lastFeedback = "";
     private final Debounce aimLock = new Debounce();
@@ -43,25 +45,26 @@ public class CompetitionFeedback {
     CompetitionFeedback(CompetitionTeleOp teleOp) {
         this.teleOp = teleOp;
         driverLight = new LightBar(teleOp.gamepad1);
-        gunnerLight = new LightBar(teleOp.gamepad2);
+        gunner = teleOp.gunnerGamepad();
+        gunnerLight = gunner == teleOp.gamepad1 ? driverLight : new LightBar(gunner);
     }
 
     // Rumbles
 
     void launchQueued() {
-        rumble(teleOp.gamepad2, queuedRumbleMs, "Gunner: launch queued");
+        rumble(gunner, queuedRumbleMs, "Gunner: launch queued");
     }
 
     void launcherRetried() {
-        rumble(teleOp.gamepad2, queuedRumbleMs, "Gunner: launcher fault retried");
+        rumble(gunner, queuedRumbleMs, "Gunner: launcher fault retried");
     }
 
     void gunnerCancelled() {
-        rumble(teleOp.gamepad2, cancelledRumbleMs, "Gunner: cancelled");
+        rumble(gunner, cancelledRumbleMs, "Gunner: cancelled");
     }
 
     void launchDropped(String why) {
-        rumble(teleOp.gamepad2, cancelledRumbleMs, "Gunner: launch cancelled, " + why);
+        rumble(gunner, cancelledRumbleMs, "Gunner: launch cancelled, " + why);
     }
 
     void collectOver() {
@@ -87,28 +90,36 @@ public class CompetitionFeedback {
     void update() {
         if (!isAiming()) aimLock.reset();  // a new aim's first lock always rumbles
         if (aimLock.becameTrue(isLocked(), relockSeconds, System.nanoTime())) {
-            rumble(teleOp.gamepad2, lockedRumbleMs, "Gunner: aim locked");
+            rumble(gunner, lockedRumbleMs, "Gunner: aim locked");
         }
-        gunnerLight.show(gunnerColour());
-        driverLight.show(driverColour());
+        double[] gunnerColour = gunnerColour(), driverColour = driverColour();
+        double[] idle = dim(allianceColour());
+        if (gunnerLight == driverLight) {
+            driverLight.show(gunnerColour != null ? gunnerColour : driverColour != null ? driverColour : idle);
+        } else {
+            gunnerLight.show(gunnerColour != null ? gunnerColour : idle);
+            driverLight.show(driverColour != null ? driverColour : idle);
+        }
         // Telemetry is only built when Panels is due to send it, to keep the loop fast
         if (telemetryM.getShouldUpdateLines()) showTelemetry();
     }
 
+    /** Null when the gunner has nothing going on. */
     private double[] gunnerColour() {
         if (isLocked()) return new double[]{0, 1, 0};
         if (isAiming()) return new double[]{0, 0.4, 1};
         if (teleOp.pollenLaunch.isWaiting() || teleOp.nectarLaunch.isWaiting() || teleOp.fireAll.isScheduled()) {
             return new double[]{1, 0.6, 0};
         }
-        return dim(allianceColour());
+        return null;
     }
 
+    /** Null when the driver has nothing going on. */
     private double[] driverColour() {
         if (isRunning(teleOp.collectCommand)) return new double[]{0.6, 0, 1};
         if (teleOp.rejectBall.isScheduled()) return new double[]{1, 0.3, 0};
         if (teleOp.intakeIn.isScheduled()) return new double[]{0, 1, 0.6};
-        return dim(allianceColour());
+        return null;
     }
 
     private static double[] allianceColour() {
@@ -139,7 +150,7 @@ public class CompetitionFeedback {
         HiveTarget target = shooter.target();
 
         teleOp.status.addTelemetry(telemetryM);
-        shooter.addFaults(telemetryM, " (gunner triangle retries)");
+        shooter.addFaults(telemetryM, gunnerLight == driverLight ? " (triangle retries)" : " (gunner triangle retries)");
         telemetryM.addData("Alliance", CompetitionTeleOp.alliance);
         telemetryM.addData("Driver", isRunning(teleOp.collectCommand) ? "COLLECTING"
                 : teleOp.rejectBall.isScheduled() ? "REJECTING" : teleOp.intakeIn.isScheduled() ? "INTAKE IN" : "DRIVING");
