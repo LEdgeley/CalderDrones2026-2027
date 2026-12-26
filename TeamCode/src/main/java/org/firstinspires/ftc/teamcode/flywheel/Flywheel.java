@@ -38,9 +38,13 @@ import java.util.function.LongSupplier;
  *    cut until reset(), to protect the motor.
  *  - Low current: the wheel is spinning but its ENCODER_FAULT means the speed can't be measured.
  *    It runs open loop on feedforward alone (kS + kV * target, battery-compensated), so it can still
- *    score where the RPM window is wide, without the controller winding up to full power. It counts
- *    as ready once the power has been steady for openLoopSettleSeconds. The current is checked again
- *    every jamCheckSeconds in case the wheel jams later.
+ *    score where the RPM window is wide, without the controller winding up to full power. Its speed
+ *    is estimated from the power it's been given, and it counts as ready once that is within
+ *    openLoopTolerancePercent of the target and the power has been steady for openLoopSettleSeconds.
+ *    The current is checked again every jamCheckSeconds in case the wheel jams later.
+ * If the encoder stops dead while the wheel is spinning (its cable comes out, say), which no wheel
+ * can do by itself, it runs on feedforward straight away, while faultSeconds pass, so the controller
+ * doesn't race the wheel trying to get a reading.
  * Open loop needs tuned kV and kS: with the defaults (0) the wheel just stops.
  * The safety settings below are shared by all flywheels and live-tunable in Panels.
  *
@@ -71,8 +75,20 @@ public class Flywheel {
     public static double jamCurrentFraction = 0.6;
     /** While running open loop, how often the current is checked for a jam. */
     public static double jamCheckSeconds = 1.0;
-    /** Open loop: ready once the power has been steady (not slew-limited) for this long, and after each shot. */
+    /** Open loop: ready no sooner than this after the power became steady (not slew-limited), or after a shot. */
     public static double openLoopSettleSeconds = 1.0;
+    /** Open loop: ready when the estimated speed is within this percentage of the target. */
+    public static double openLoopTolerancePercent = 4.0;
+    /**
+     * Time constant of the wheel's speed under power: it covers 63% of the way to a new speed in this
+     * long. The estimate uses it, so too long only makes "ready" late, but too short makes it early.
+     * The sim's wheel takes about 1.6 s. TODO: time a spin-up on the robot.
+     */
+    public static double wheelTimeConstant = 2.0;
+    /** The same with the power off and the motor on FLOAT, when only friction slows the wheel. */
+    public static double coastTimeConstant = 3.0;
+    /** How much of its speed the estimate loses with each ball (the sim's wheel loses about 10%). */
+    public static double shotSpeedLoss = 0.12;
     /** Battery voltage the feedforward gains were measured at. */
     public static double nominalVoltage = 12.0;
 
@@ -103,6 +119,8 @@ public class Flywheel {
     private static final double POWER_WRITE_THRESHOLD = 0.002;
     /** Open loop: the power counts as steady while within this of the feedforward power. */
     private static final double SETTLED_POWER_ERROR = 0.02;
+    /** An encoder that reads exactly nothing when the wheel was turning at least this fast has failed (or the wheel has jammed). */
+    private static final double DROPOUT_RPM = 500;
     /** The hub's velocity is a signed 16-bit count, so it wraps by this many counts per second. */
     private static final double VELOCITY_WRAP = 65536.0;
     /**
@@ -157,6 +175,8 @@ public class Flywheel {
 
     private Health health = Health.OK;
     private boolean faultSuspected = false;
+    private boolean encoderDropped = false;  // it stopped dead with the wheel at DROPOUT_RPM or more
+    private double estimatedRPM = 0;  // the filtered RPM, or what the power should have made it since the encoder failed
     private boolean inReadyWindow = false;  // within tolerance since readyTimer was last reset
     private double readyWindowTarget = 0;   // the target the hold is being timed against
     private double voltageCompensation = 1.0;  // nominalVoltage / battery voltage
@@ -272,6 +292,8 @@ public class Flywheel {
         rpmRate = 0;
         health = Health.OK;
         faultSuspected = false;
+        encoderDropped = false;
+        estimatedRPM = rawRPM;
         inReadyWindow = false;
     }
 
@@ -282,10 +304,14 @@ public class Flywheel {
         if (health != Health.OK) inReadyWindow = false;
         switch (health) {
             case OK:
-                updateVoltageCompensation();
-                double error = targetRPM - filteredRPM;
-                // Passing the filtered RPM's rate of change makes the D term act on the measurement
-                applyPower(controller.calculate(targetRPM, error, rpmRate), dt);
+                if (encoderDropped) {
+                    applyPower(openLoopPower(targetRPM), dt);
+                } else {
+                    updateVoltageCompensation();
+                    double error = targetRPM - filteredRPM;
+                    // Passing the filtered RPM's rate of change makes the D term act on the measurement
+                    applyPower(controller.calculate(targetRPM, error, rpmRate), dt);
+                }
                 updateReadyHold();
                 checkEncoder();
                 break;
@@ -302,10 +328,11 @@ public class Flywheel {
     }
 
     /**
-     * Call when a ball is fed. In open loop the wheel's speed after a shot can't be measured, so it
-     * isn't ready again until it has had openLoopSettleSeconds to recover.
+     * Call when a ball is fed. In open loop the wheel's speed after a shot can't be measured, so the
+     * estimate loses shotSpeedLoss, and it isn't ready again until that has recovered.
      */
     public void shotFired() {
+        if (health == Health.ENCODER_FAULT || encoderDropped) estimatedRPM *= 1 - shotSpeedLoss;
         settleTimer.reset();
     }
 
@@ -360,8 +387,9 @@ public class Flywheel {
      * True when the flywheel is running to a target and its filtered speed has stayed within
      * readyTolerancePercent of it for readyHoldMs, so a ball fed now leaves at the intended speed.
      * The hold is timed in runToRPM, so call that first each loop. In open loop (an
-     * encoder fault) the speed can't be measured, so it's ready once the power has been steady for
-     * openLoopSettleSeconds. Never ready when jammed or missing.
+     * encoder fault) the speed can't be measured, so it's ready once the estimated speed is within
+     * openLoopTolerancePercent and the power has been steady for openLoopSettleSeconds. Never ready
+     * when jammed or missing.
      */
     public boolean isReady() {
         if (motor == null || targetRPM <= 0) return false;
@@ -369,7 +397,8 @@ public class Flywheel {
             case OK:
                 return inReadyWindow && readyTimer.milliseconds() >= readyHoldMs;
             case ENCODER_FAULT:
-                return settleTimer.seconds() >= openLoopSettleSeconds;
+                return settleTimer.seconds() >= openLoopSettleSeconds
+                        && Math.abs(estimatedRPM - targetRPM) <= targetRPM * openLoopTolerancePercent / 100;
             default:
                 return false;
         }
@@ -508,7 +537,26 @@ public class Flywheel {
         if (dt > 1e-3) {
             rpmRate = (filteredRPM - lastFilteredRPM) / dt;
         }
+        updateEstimate(dt);
         return dt;
+    }
+
+    /**
+     * The wheel's speed as well as it's known: the filtered RPM while the encoder works. After that,
+     * the speed heads for the one the feedforward gains say this power holds, and gets there
+     * exponentially, as a motor against friction does. The same goes for an encoder that has read
+     * nothing since the start: the wheel may be spinning up all the same.
+     */
+    private void updateEstimate(double dt) {
+        boolean silent = power >= faultMinPower && Math.abs(rawRPM) < faultMaxRPM;
+        if (health == Health.OK && !encoderDropped && !silent) {
+            estimatedRPM = filteredRPM;
+            return;
+        }
+        double held = power > 0 && kV > 0 ? Math.max(0, (power / voltageCompensation - kS) / kV) : 0;
+        boolean coasting = power == 0 && zeroPowerBehavior == DcMotor.ZeroPowerBehavior.FLOAT;
+        double timeConstant = coasting ? coastTimeConstant : wheelTimeConstant;
+        estimatedRPM += (held - estimatedRPM) * (1 - Math.exp(-dt / Math.max(timeConstant, 1e-3)));
     }
 
     /**
@@ -574,6 +622,15 @@ public class Flywheel {
         int position = sign * encoder.getCurrentPosition();
         // int subtraction stays right even when the position wraps past Integer.MAX_VALUE
         int moved = position - lastPosition;
+        double hubVelocity = encoder.getVelocity();
+        encoderDropped = dt > 0 && estimatedRPM >= DROPOUT_RPM && hubVelocity == 0 && moved == 0;
+        if (encoderDropped) {
+            // Not 0 plus some wraps, which is what unwrapping would make of it until the wrap check
+            resync();
+            hasRead = true;
+            startWrapCheck(position);
+            return 0.0;
+        }
         double sinceSync = checkSeconds + dt;
         double reference;
         if (dt >= WRAP_CHECK_SECONDS) {
@@ -583,7 +640,7 @@ public class Flywheel {
         } else {
             reference = lastVelocity;
         }
-        double velocity = unwrap(sign * encoder.getVelocity(), reference);
+        double velocity = unwrap(sign * hubVelocity, reference);
 
         if (dt > 0) {
             checkSeconds += dt;

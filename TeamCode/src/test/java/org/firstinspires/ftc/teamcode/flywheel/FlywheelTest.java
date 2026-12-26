@@ -203,15 +203,98 @@ public class FlywheelTest {
     }
 
     @Test
-    public void encoderFaultIsReadyOnceThePowerSettles() {
-        when(motor.getCurrent(CurrentUnit.AMPS)).thenReturn(0.4);
-        stallEncoder();
+    public void encoderFaultIsReadyOnlyOnceTheWheelIsNearItsTarget() {
+        // No reading from the start, so the wheel is raced for a second before it's a fault
+        spinLoops(1000, true, 0);
         assertEquals(Flywheel.Health.ENCODER_FAULT, flywheel.getHealth());
-        // Nothing further to wait for after the settle time (the hold time does not apply here)
-        loops((int) (Flywheel.openLoopSettleSeconds * 100) + 5, 0);
+        assertTrue("ready in the end", flywheel.isReady());
+    }
+
+    // A wheel as the sim has it: it heads for the speed the power holds it at, 63% of the way in 1.6 s
+    private static final double WHEEL_SECONDS = 1.6;
+    private double wheelRPM = 0;
+
+    /**
+     * Runs 10 ms loops with a Through Bore on that wheel, or with one that's stuck where it was, checking
+     * that the flywheel is never ready with the wheel more than 4% out. Returns the fastest the wheel went.
+     */
+    private double spinLoops(int count, boolean stuck, double target) {
+        double top = 0;
+        when(motor.getCurrent(CurrentUnit.AMPS)).thenReturn(0.4);
+        for (int i = 0; i < count; i++) {
+            double held = Math.max(0, (flywheel.power() - flywheel.getKS()) / flywheel.getKV());
+            wheelRPM += (held - wheelRPM) * STEP_NANOS / 1e9 / WHEEL_SECONDS;
+            top = Math.max(top, wheelRPM);
+            nanos.addAndGet(STEP_NANOS);
+            double counts = wheelRPM * Flywheel.THROUGH_BORE_COUNTS_PER_REV / 60.0;
+            if (!stuck) throughBorePosition += counts * STEP_NANOS / 1e9;
+            when(motor.getCurrentPosition()).thenReturn((int) Math.round(throughBorePosition));
+            when(motor.getVelocity()).thenReturn(stuck ? 0 : hubVelocity(Math.rint(counts)));
+            double wanted = target > 0 ? target : TARGET;
+            flywheel.runToRPM(wanted);
+            if (stuck && flywheel.isReady()) {
+                assertEquals("ready " + i + " loops in", wanted, wheelRPM, 0.04 * wanted);
+            }
+        }
+        return top;
+    }
+
+    @Test
+    public void anEncoderThatDropsOutDoesNotRaceTheWheel() {
+        useThroughBore();
+        spinLoops(600, false, 0);
         assertTrue(flywheel.isReady());
+        double top = spinLoops(1, true, 0);
+        assertFalse("not ready once it reads nothing", flywheel.isReady());
+        top = Math.max(top, spinLoops(250, true, 0));
+        assertEquals(Flywheel.Health.ENCODER_FAULT, flywheel.getHealth());
+        assertTrue("went up to " + top, top < 1.05 * TARGET);
+        assertTrue("ready again within 2.5 s, as it's still at its speed", flywheel.isReady());
+    }
+
+    @Test
+    public void anEncoderFaultWhileSpinningUpWaitsForTheWheel() {
+        useThroughBore();
+        while (wheelRPM < 1500) spinLoops(1, false, 0);
+        spinLoops(250, true, 0);
+        assertEquals(Flywheel.Health.ENCODER_FAULT, flywheel.getHealth());
+        assertFalse("the power is steady, but the wheel isn't there yet: " + wheelRPM, flywheel.isReady());
+        spinLoops(500, true, 0);
+        assertTrue(flywheel.isReady());
+    }
+
+    @Test
+    public void anEncoderFaultWaitsForANewTargetAndAfterEachShot() {
+        useThroughBore();
+        spinLoops(600, false, 0);
+        spinLoops(300, true, 0);
+        assertTrue(flywheel.isReady());
+
         flywheel.shotFired();
-        assertFalse(flywheel.isReady());
+        wheelRPM *= 0.9;
+        spinLoops(100, true, 0);
+        assertFalse("1 s after a shot", flywheel.isReady());
+        spinLoops(200, true, 0);
+        assertTrue("3 s after a shot", flywheel.isReady());
+
+        spinLoops(130, true, 4000);
+        assertFalse("1.3 s after a new target", flywheel.isReady());
+        spinLoops(500, true, 4000);
+        assertTrue(flywheel.isReady());
+    }
+
+    @Test
+    public void aWheelThatStopsDeadIsStillFoundJammed() {
+        useThroughBore();
+        spinLoops(600, false, 0);
+        when(motor.getCurrent(CurrentUnit.AMPS)).thenReturn(8.0);
+        when(motor.getVelocity()).thenReturn(0.0);
+        for (int i = 0; i < 150; i++) {
+            nanos.addAndGet(STEP_NANOS);
+            flywheel.runToRPM(TARGET);
+        }
+        assertEquals(Flywheel.Health.JAMMED, flywheel.getHealth());
+        assertEquals(0, flywheel.power(), 0);
     }
 
     @Test
