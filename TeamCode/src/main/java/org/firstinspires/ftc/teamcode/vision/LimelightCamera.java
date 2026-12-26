@@ -53,6 +53,7 @@ public class LimelightCamera {
 
     private final Limelight3A limelight;  // null when vision is disabled
     private final Servo tilt;  // null when the tilt servo is missing: no FLOOR mode
+    private boolean tiltSet;  // false until START in a TeleOp: nothing has moved the mount yet
     private Alliance alliance;
     private Mode mode = Mode.TAGS;
     private final ElapsedTime modeTimer = new ElapsedTime();
@@ -65,14 +66,34 @@ public class LimelightCamera {
     private long tiltFrame = -1;
     private HiveReading tiltReading;
 
+    /** For an auto: swings the mount to the shooting pitch now, in INIT. */
     public LimelightCamera(HardwareMap hardwareMap, Alliance alliance) {
+        this(hardwareMap, alliance, true);
+    }
+
+    /** For a TeleOp: the mount doesn't move until start(), as nothing may between AUTO and TELEOP (rule G403). */
+    public static LimelightCamera forTeleOp(HardwareMap hardwareMap, Alliance alliance) {
+        return new LimelightCamera(hardwareMap, alliance, false);
+    }
+
+    private LimelightCamera(HardwareMap hardwareMap, Alliance alliance, boolean swingNow) {
         this.alliance = alliance;
+        tiltSet = swingNow;
         limelight = Devices.get(hardwareMap, Limelight3A.class, deviceName, l -> {
             l.setPollRateHz(pollRateHz);
             l.pipelineSwitch(aprilTagPipeline);
             l.start();
         });
-        tilt = Devices.get(hardwareMap, Servo.class, tiltServoName, s -> s.setPosition(shootingServoPosition));
+        tilt = Devices.get(hardwareMap, Servo.class, tiltServoName, s -> { if (swingNow) s.setPosition(shootingServoPosition); });
+    }
+
+    /** Call at START: swings a TeleOp's mount to the shooting pitch, from wherever the auto left it. */
+    public void start() {
+        if (tiltSet) return;
+        tiltSet = true;
+        if (tilt == null) return;
+        tilt.setPosition(shootingServoPosition);
+        modeTimer.reset();
     }
 
     /** Names of what's missing for FLOOR mode (the Limelight or its tilt servo), or "" if nothing. */
@@ -97,9 +118,9 @@ public class LimelightCamera {
         return mode;
     }
 
-    /** Whether the mount has finished swinging since the last setMode(). */
+    /** Whether the mount has finished swinging since the last setMode() (or start(), in a TeleOp). */
     public boolean isSettled() {
-        return modeTimer.milliseconds() >= tiltSettleMs;
+        return tiltSet && modeTimer.milliseconds() >= tiltSettleMs;
     }
 
     /** Whether the Limelight was found and started. */

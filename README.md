@@ -82,7 +82,7 @@ Each name below must match the robot configuration exactly. They are all defined
 | `pollenGate` | Servo | Pollen feed gate. Open for `Gates.feedMs` per ball, at `Gates.pollenOpenPosition` / `pollenClosedPosition` | Pollen gate is disabled and never opens |
 | `nectarGate` | Servo | Nectar feed gate, at `Gates.nectarOpenPosition` / `nectarClosedPosition` | Nectar gate is disabled and never opens |
 | `IntakeMotor` | DC motor (`DcMotorEx`) with its encoder plugged in | Drives both intake wheels. Direction, powers and the pickup settings in `Intake` are placeholders until tuned on the robot | Motor parts do nothing and no pickup is ever reported |
-| `IntakeServoLeft` | Servo | Left intake arm. Stowed at INIT, deployed only after START (`Intake.leftStowedPosition` / `leftDeployedPosition`, placeholders) | That arm doesn't move |
+| `IntakeServoLeft` | Servo | Left intake arm. Stowed at an auto's INIT or a TeleOp's START, deployed only after START (`Intake.leftStowedPosition` / `leftDeployedPosition`, placeholders) | That arm doesn't move |
 | `IntakeServoRight` | Servo | Right intake arm (`Intake.rightStowedPosition` / `rightDeployedPosition`, placeholders) | That arm doesn't move |
 | `limelight` | Limelight 3A (`Limelight3A`) | Vision. Pipeline 0 is AprilTags and pipeline 1 is the floor pipeline | Vision is disabled: no tags are seen, and the aim and the flywheels go by odometry |
 | `cameraTilt` | Servo | Swings the Limelight between shooting and intake pitch | Camera stays at the shooting pitch and FLOOR mode is unavailable |
@@ -125,6 +125,7 @@ Which CELL is up comes from the HIVE's tilt, worked out from all of its AprilTag
 
 INIT:
 
+- Nothing on the robot moves, as nothing may between AUTO and TELEOP (rule G403). If the auto ended with the intake out, the camera down or a gate open, they go back at START.
 - D-pad left / right on either gamepad picks red or blue. If an auto has run since the app started, its alliance is used.
 - The start pose is where the robot stopped after the last auto. The auto saves its pose as it ends (`MatchState`), and INIT waits up to 1.5 s for the robot to stop, then reads the Pinpoint, which tracks the coasting between OpModes (`AutoHandover`). If the Pinpoint's pose is more than 36 in from the saved one, the saved one is used. If no auto has run, the default pose is used. Triangle on either gamepad switches between the auto's pose and the default; telemetry shows how old it is. With no press the auto's pose is used, unless it's older than `MatchState.maxAgeSeconds` (180 s).
 - After an auto, TeleOp keeps the saved pose up to date, so if it's restarted during the match it starts from where the robot is. With no auto before it, each run starts from the default pose.

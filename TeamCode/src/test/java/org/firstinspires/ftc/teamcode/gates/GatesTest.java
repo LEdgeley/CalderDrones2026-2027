@@ -3,6 +3,8 @@ package org.firstinspires.ftc.teamcode.gates;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,7 @@ public class GatesTest {
     private double[] savedPositions;
     private long savedFeedMs;
     private Servo pollen, nectar;
+    private HardwareMap map;
     private Gates gates;
 
     @Before
@@ -36,7 +39,7 @@ public class GatesTest {
 
         pollen = mock(Servo.class);
         nectar = mock(Servo.class);
-        HardwareMap map = mock(HardwareMap.class);
+        map = mock(HardwareMap.class);
         when(map.get(Servo.class, "pollenGate")).thenReturn(pollen);
         when(map.get(Servo.class, "nectarGate")).thenReturn(nectar);
         gates = new Gates(map);
@@ -61,6 +64,19 @@ public class GatesTest {
 
     @Test
     public void gatesStartClosedAtTheirOwnPositions() {
+        verify(pollen).setPosition(0.1);
+        verify(nectar).setPosition(0.8);
+    }
+
+    @Test
+    public void aTeleOpsGatesDontMoveUntilStart() {
+        clearInvocations(pollen, nectar);
+        Gates teleOps = Gates.forTeleOp(map);
+        teleOps.update();
+        verify(pollen, never()).setPosition(anyDouble());
+        verify(nectar, never()).setPosition(anyDouble());
+
+        teleOps.start();
         verify(pollen).setPosition(0.1);
         verify(nectar).setPosition(0.8);
     }

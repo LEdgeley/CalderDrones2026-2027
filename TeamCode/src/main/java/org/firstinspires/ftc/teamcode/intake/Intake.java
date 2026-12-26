@@ -28,6 +28,8 @@ import java.util.function.DoubleSupplier;
  * Init rule: creating an Intake stows the arms, and the intake stays stowed until the OpMode calls
  * allowDeploy() once it has started. Until then deploy() and reject() do nothing. So call
  * allowDeploy() in start() (or after waitForStart() in a LinearOpMode), never in init().
+ * A TeleOp's INIT comes between AUTO and TELEOP, when nothing on the robot may move (rule G403), so
+ * forTeleOp() leaves the arms where the auto left them, and allowDeploy() stows them.
  *
  * Pickup detection: the motor runs at a fixed power, so while the wheels spin freely its speed is
  * steady. When the wheels grab a ball they slow down for a moment. update() keeps a slow average
@@ -99,6 +101,7 @@ public class Intake {
 
     private State state = State.STOWED;
     private boolean deployAllowed = false;
+    private boolean armsSet;                // false until START in a TeleOp: nothing has moved them yet
 
     // Pickup detection
     private double deployedAt = 0;          // clock time of the last deploy()
@@ -111,16 +114,22 @@ public class Intake {
     private double rpm = 0;                 // corrected for the battery, like baselineRpm
     private double baselineRpm = Double.NaN;  // NaN until the first reading after startup
 
+    /** For an auto: stows the arms now, in INIT, so the robot starts inside its size limit. */
     public Intake(HardwareMap hardwareMap) {
-        this(hardwareMap, () -> System.nanoTime() * 1e-9, Battery.of(hardwareMap));
+        this(hardwareMap, () -> System.nanoTime() * 1e-9, Battery.of(hardwareMap), true);
+    }
+
+    /** For a TeleOp: the arms don't move until allowDeploy(), at START, stows them. */
+    public static Intake forTeleOp(HardwareMap hardwareMap) {
+        return new Intake(hardwareMap, () -> System.nanoTime() * 1e-9, Battery.of(hardwareMap), false);
     }
 
     /** For tests: takes the clock, in seconds. */
     Intake(HardwareMap hardwareMap, DoubleSupplier clock) {
-        this(hardwareMap, clock, new Battery(hardwareMap, () -> Math.round(clock.getAsDouble() * 1e9)));
+        this(hardwareMap, clock, new Battery(hardwareMap, () -> Math.round(clock.getAsDouble() * 1e9)), true);
     }
 
-    private Intake(HardwareMap hardwareMap, DoubleSupplier clock, Battery battery) {
+    private Intake(HardwareMap hardwareMap, DoubleSupplier clock, Battery battery, boolean stowNow) {
         this.battery = battery;
         this.clock = clock;
         motor = Devices.get(hardwareMap, DcMotorEx.class, HardwareNames.INTAKE_MOTOR, m -> {
@@ -129,11 +138,12 @@ public class Intake {
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             m.setPower(0);
         });
-        // Stow straight away, during INIT
+        // A servo has no power, so doesn't move, until its OpMode first sets its position
+        armsSet = stowNow;
         leftServo = Devices.get(hardwareMap, Servo.class, HardwareNames.INTAKE_SERVO_LEFT,
-                s -> s.setPosition(leftStowedPosition));
+                s -> { if (stowNow) s.setPosition(leftStowedPosition); });
         rightServo = Devices.get(hardwareMap, Servo.class, HardwareNames.INTAKE_SERVO_RIGHT,
-                s -> s.setPosition(rightStowedPosition));
+                s -> { if (stowNow) s.setPosition(rightStowedPosition); });
     }
 
     /** Names of missing intake devices in quotes, or "" if all three were found. */
@@ -144,9 +154,10 @@ public class Intake {
                 Devices.missing(rightServo, HardwareNames.INTAKE_SERVO_RIGHT));
     }
 
-    /** Call once the OpMode has started (not in INIT). Until then the intake stays stowed. */
+    /** Call once the OpMode has started (not in INIT). Until then the arms don't deploy; a TeleOp's are stowed now. */
     public void allowDeploy() {
         deployAllowed = true;
+        if (!armsSet) setArms(false);
     }
 
     /** Swing the arms out and run the motor inwards. Clears any earlier pickup. */
@@ -265,6 +276,7 @@ public class Intake {
     }
 
     private void setArms(boolean deployed) {
+        armsSet = true;
         if (leftServo != null) leftServo.setPosition(deployed ? leftDeployedPosition : leftStowedPosition);
         if (rightServo != null) rightServo.setPosition(deployed ? rightDeployedPosition : rightStowedPosition);
     }

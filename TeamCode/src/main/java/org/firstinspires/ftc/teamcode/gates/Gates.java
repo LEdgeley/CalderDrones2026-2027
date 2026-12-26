@@ -22,9 +22,25 @@ public class Gates {
 
     public final Gate pollen, nectar;
 
+    /** For an auto: closes both gates now, in INIT. */
     public Gates(HardwareMap hardwareMap) {
-        pollen = new Gate(hardwareMap, HardwareNames.POLLEN_GATE, () -> pollenOpenPosition, () -> pollenClosedPosition);
-        nectar = new Gate(hardwareMap, HardwareNames.NECTAR_GATE, () -> nectarOpenPosition, () -> nectarClosedPosition);
+        this(hardwareMap, true);
+    }
+
+    /** For a TeleOp: the gates don't move until start(), as nothing may between AUTO and TELEOP (rule G403). */
+    public static Gates forTeleOp(HardwareMap hardwareMap) {
+        return new Gates(hardwareMap, false);
+    }
+
+    private Gates(HardwareMap hardwareMap, boolean closeNow) {
+        pollen = new Gate(hardwareMap, HardwareNames.POLLEN_GATE, () -> pollenOpenPosition, () -> pollenClosedPosition, closeNow);
+        nectar = new Gate(hardwareMap, HardwareNames.NECTAR_GATE, () -> nectarOpenPosition, () -> nectarClosedPosition, closeNow);
+    }
+
+    /** Call at START: closes both gates. */
+    public void start() {
+        pollen.start();
+        nectar.start();
     }
 
     /** Names of missing gate servos in quotes, or "" if both were found. */
