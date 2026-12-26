@@ -61,7 +61,7 @@ import java.util.function.Supplier;
  *  5. As soon as all stored Pollen and Nectar are fired, seek out four more: from the scoring wall's FLOWER,
  *     then off the floor. If there's time, shoot those too; otherwise they're kept for TeleOp.
  *  6. Park, abandoning previous tasks when time is short. Aim to be parked by 27 seconds (parkBySeconds)
- *     to allow for unforeseen delays.
+ *     to allow for unforeseen delays. With balls on board it parks in the corner, and shoots them from there.
  *
  * It must never go into blue's half. Every pose and path keeps the whole robot short of
  * RedHalf.planLimitX, balls that would take it further are left alone, and if it's pushed past
@@ -72,7 +72,8 @@ import java.util.function.Supplier;
  * it back since, it goes round to the audience side when there's time to shoot there and still park.
  *
  * Nothing senses how many balls are on board: it counts the intake's pickups, which rely on Intake's
- * pickup settings. To empty the robot it feeds each launcher four times, as an empty feed does nothing.
+ * pickup settings and can miss some. So it shoots after any collecting, even with none counted. To empty
+ * the robot it feeds each launcher four times, as an empty feed does nothing.
  *
  * Another robot may be in the way. A drive that's blocked is given up (stuckSeconds, driveLateSeconds). Then it
  * skips a FLOWER, but keeps trying other ways to a shooting spot and to park.
@@ -125,6 +126,8 @@ public class ImprovedAuto extends LinearOpMode {
     public static double autoSeconds = 30.0;
     /** Be parked by this time in the match, which leaves the rest for anything that delays it. */
     public static double parkBySeconds = 27.0;
+    /** Feed nothing with less than this left, so that no ball leaves after the end. */
+    public static double lastFeedSeconds = 0.3;
     /** How long to allow for shooting everything on board. */
     public static double lastVolleySeconds = 2.5;
     /** Only go to a FLOWER if there will be at least this long there. */
@@ -157,7 +160,10 @@ public class ImprovedAuto extends LinearOpMode {
      * likely (ScoringPosition). Nearer the corner it soon drops. It's partly in the LOADING ZONE, so already parked.
      */
     static final Pose CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 20, 118);
-    /** Where to park, whichever way the robot faces: the second is for when another robot is in the first. */
+    /**
+     * Where to park with nothing to shoot, whichever way the robot faces: the second is for when another
+     * robot is in the first.
+     */
     static final Pose[] PARK_SPOTS = {poseFactory.of(17, 117, 0), poseFactory.of(17, 97, 0)};
     /** It backs out to here to go from one parking spot to the other: further out, the HIVE's legs are in the way. */
     static final double PARK_BACK_OUT_X = 35;
@@ -185,6 +191,8 @@ public class ImprovedAuto extends LinearOpMode {
     /** The balls thought to be on board at some point, and the intake's pickup count then. */
     private int heldThen = CAPACITY, pickupsThen = 0;
     private double fullSince = Double.NaN;
+    /** False once a volley has emptied the robot, until the intake next goes out. The count can miss balls; this can't. */
+    private boolean mayHaveBalls = true;
     /** The FLOWER the robot is pushed into, or null. */
     private Pose inFlower = null;
     /** Whether the camera has seen a CELL up, so it's working. */
@@ -200,6 +208,10 @@ public class ImprovedAuto extends LinearOpMode {
                 instant(() -> begin("Park")),
                 backOffIfNeeded(),
                 new Drive(this::parkTarget, () -> parkLateSeconds, () -> RedHalf.isParked(follower.pose())),
+                conditional(() -> hasShotForCorner() && isGoodSpot(), sequential(
+                        instant(() -> begin("Shooting from the park")),
+                        new Volley()
+                ), nothing()),
                 instant(() -> {
                     step = "Parked";
                     if (!follower.following()) follower.hold(follower.pose());
@@ -262,10 +274,21 @@ public class ImprovedAuto extends LinearOpMode {
     }
 
     /**
-     * Straight to the first parking spot. If that's blocked: straight back out, along to level with the other
-     * one, and in; and so on. It doesn't turn on the way.
+     * Whether there may be something to shoot from the corner, where the robot is parked as well. With a working
+     * camera it's worth going to look even if the scoring CELL is thought to be down: a Volley only shoots
+     * once the camera sees it up.
+     */
+    private boolean hasShotForCorner() {
+        return mayHaveBalls && (cameraWorks || scoringIsUp());
+    }
+
+    /**
+     * To the corner if there may be something to shoot from there. Otherwise straight to the first
+     * parking spot. If that's blocked: straight back out, along to level with the other one, and in; and so on.
+     * It doesn't turn on the way to a parking spot.
      */
     private Pose parkTarget(int attempt) {
+        if (attempt == 0 && hasShotForCorner()) return CORNER_SPOT;
         Pose from = follower.pose();
         Pose spot = PARK_SPOTS[(attempt + 2) / 3 % 2];
         double x = attempt % 3 == 0 ? spot.x() : PARK_BACK_OUT_X;
@@ -276,8 +299,13 @@ public class ImprovedAuto extends LinearOpMode {
     /** On the side of the CELL that's up, and somewhere a shot is likely enough to go in. */
     private boolean canScoreFromHere() {
         Pose pose = follower.pose();
-        return upCell.get() == HiveCells.nearest(ALLIANCE, pose.x(), pose.y())
-                && ScoringPosition.chanceBoth(ALLIANCE, pose.x(), pose.y()) >= minShotChance;
+        return upCell.get() == HiveCells.nearest(ALLIANCE, pose.x(), pose.y()) && isGoodSpot();
+    }
+
+    /** Somewhere a shot is likely enough to go in, if the nearest CELL is up. */
+    private boolean isGoodSpot() {
+        Pose pose = follower.pose();
+        return ScoringPosition.chanceBoth(ALLIANCE, pose.x(), pose.y()) >= minShotChance;
     }
 
     /** Whether anything the last volley tipped out has landed, so the robot can't catch it (G409). */
@@ -387,7 +415,7 @@ public class ImprovedAuto extends LinearOpMode {
 
     /** Whether there's anything to shoot, and time to shoot it at the CELL that's up and be parked. */
     private boolean timeToShoot() {
-        if (held() == 0) return false;
+        if (!mayHaveBalls) return false;
         Pose spot = volleySpot(0);
         double there = driveSeconds(follower.pose(), spot) + (inFlower != null ? backOffSeconds : 0);
         // The corner is parked already, so there it can go on shooting until the end
@@ -421,7 +449,9 @@ public class ImprovedAuto extends LinearOpMode {
 
     /** Intake out and running, unless there's no room for another ball. */
     private void startIntake() {
-        if (held() < CAPACITY) intake.deploy();
+        if (held() >= CAPACITY) return;
+        intake.deploy();
+        mayHaveBalls = true;
     }
 
     /** A fifth ball would be a foul, so the intake goes in as soon as there are four. */
@@ -609,7 +639,7 @@ public class ImprovedAuto extends LinearOpMode {
         @Override
         public boolean done() {
             double now = now();
-            if (now - started > volleyTimeoutSeconds) return true;
+            if (now - started > volleyTimeoutSeconds || secondsLeft() < lastFeedSeconds) return true;
             if (!Double.isNaN(downSince) && now - downSince > cellDownSeconds) return true;
             if (isOutOfSight(now)) return true;
             return isEmptied(now);
@@ -637,7 +667,8 @@ public class ImprovedAuto extends LinearOpMode {
             if (isOutOfSight(volleyEnded) && upCell.get() == HiveCells.nearest(ALLIANCE, pose.x(), pose.y())) {
                 upCell.assumeTipped(volleyEnded);
             }
-            setHeld(isEmptied(now()) ? 0 : held() - Math.max(feeds[0], feeds[1]));
+            mayHaveBalls = !isEmptied(now());
+            setHeld(mayHaveBalls ? held() - Math.max(feeds[0], feeds[1]) : 0);
         }
     }
 

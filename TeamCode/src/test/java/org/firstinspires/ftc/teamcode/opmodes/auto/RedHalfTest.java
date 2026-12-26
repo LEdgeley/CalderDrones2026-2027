@@ -51,6 +51,7 @@ public class RedHalfTest {
                 for (double degrees = 0; degrees < 360; degrees += 45) {
                     Pose from = pose(x, y, degrees);
                     if (!RedHalf.isClear(from, true)) continue;
+                    assertPathClear(from, ImprovedAuto.CORNER_SPOT);
                     for (Pose spot : ImprovedAuto.PARK_SPOTS) {
                         assertPathClear(from, pose(spot.x(), spot.y(), degrees));
                         assertPathClear(from, pose(ImprovedAuto.PARK_BACK_OUT_X, spot.y(), degrees));
