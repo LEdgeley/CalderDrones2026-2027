@@ -88,7 +88,7 @@ public class ImprovedAuto extends LinearOpMode {
     public static double shotIntervalSeconds = 0.4;
     public static double volleyTimeoutSeconds = 5.0;
     /**
-     * Normally a shot waits for HiveAim's lock (2 degrees). If friction stops the robot just short of
+     * Normally a shot waits for the robot to stop and HiveAim's lock (2 degrees). If friction stops the robot just short of
      * that, it shoots anyway once it has been still, within this, for closeEnoughSeconds: the CELL is
      * about 10 degrees either side of its middle from the shooting spots.
      */
@@ -597,11 +597,13 @@ public class ImprovedAuto extends LinearOpMode {
             return cameraWorks && now - Math.max(unsureSince, closeSince) > cellDownSeconds;
         }
 
+        /** Pointing at the CELL and stopped. It can be pointing the right way before it has finished driving there. */
         private boolean isAimed(double now) {
             double turnRate = follower.twist().omega;
+            boolean still = Shooter.isStill(follower.velocity());
             if (Math.abs(shooter.headingError()) > Math.toRadians(closeEnoughDegrees)
-                    || Math.abs(turnRate) > HiveAim.lockSettleRate) closeSince = now;
-            return shooter.isLocked(turnRate) || now - closeSince > closeEnoughSeconds;
+                    || Math.abs(turnRate) > HiveAim.lockSettleRate || !still) closeSince = now;
+            return (still && shooter.isLocked(turnRate)) || now - closeSince > closeEnoughSeconds;
         }
 
         @Override

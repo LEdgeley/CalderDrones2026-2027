@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gate;
@@ -85,6 +86,14 @@ public class ShooterTest {
         assertEquals(0.0, shooter.heading(), 1e-9);
         shooter.startAiming();
         assertEquals(HiveCells.headingToNearestCell(Alliance.RED, 48, 72), shooter.heading(), 1e-9);
+    }
+
+    @Test
+    public void coastingToAStopIsntStill() {
+        assertTrue(Shooter.isStill(new Velocity(0, 0, 0)));
+        assertTrue(Shooter.isStill(new Velocity(1, -1, 0)));
+        assertFalse(Shooter.isStill(new Velocity(0, 5, 0)));
+        assertFalse(Shooter.isStill(new Velocity(-5, 0, 0)));
     }
 
     @Test
