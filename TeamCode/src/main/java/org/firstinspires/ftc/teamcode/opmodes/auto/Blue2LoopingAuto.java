@@ -32,7 +32,7 @@ public class Blue2LoopingAuto extends LoopingAuto {
     protected Pose[] collectingLoop() {
         return new Pose[] {
                 poseFactory.of(120, 20, 0),
-                // Straight up the LOADING ZONE, 1.7 in off the wall: the human player puts its NECTAR along x = 134.1,
+                // Straight up the LOADING ZONE, just off the wall: the human player puts its NECTAR along x = 134.1,
                 // and the intake reaches 5.9 in either side of the robot's middle
                 poseFactory.of(129.5, 28, 90),
                 poseFactory.of(129.5, 46, 90),
