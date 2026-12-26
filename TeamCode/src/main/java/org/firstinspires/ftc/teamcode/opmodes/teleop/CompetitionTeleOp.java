@@ -149,8 +149,9 @@ public class CompetitionTeleOp extends OpMode {
         drive = follower != null ? new TeleOpDrive(follower) : null;
         mixer = drive != null ? new DriveMixer(drive) : null;
 
-        shooter = new Shooter(hardwareMap, alliance);
-        intake = new Intake(hardwareMap);
+        // INIT comes between AUTO and TELEOP, when nothing may move: they're put in place at START
+        shooter = Shooter.forTeleOp(hardwareMap, alliance);
+        intake = Intake.forTeleOp(hardwareMap);
         collect = follower != null ? new CollectAssist(follower, shooter.camera, intake, shooter.poses) : null;
 
         shooter.check(status);
@@ -238,7 +239,7 @@ public class CompetitionTeleOp extends OpMode {
         }
         bulkCache.clear();
         shooter.start();
-        intake.allowDeploy();  // the intake stays stowed through INIT
+        intake.allowDeploy();  // and stows it, if the auto left it out
         if (drive != null) {
             drive.setAlliance(alliance);
             drive.start();

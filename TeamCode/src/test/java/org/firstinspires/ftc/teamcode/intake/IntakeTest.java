@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.intake;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -111,6 +112,24 @@ public class IntakeTest {
         verify(right).setPosition(0.8);
         assertEquals(Intake.State.STOWED, intake.getState());
         assertEquals("", intake.missingDevices());
+    }
+
+    @Test
+    public void aTeleOpsArmsDontMoveUntilStart() throws Exception {
+        clearInvocations(left, right);
+        HardwareMap map = hardwareMapWith(Collections.singletonList(battery));
+        when(map.get(Servo.class, "IntakeServoLeft")).thenReturn(left);
+        when(map.get(Servo.class, "IntakeServoRight")).thenReturn(right);
+        Intake teleOps = Intake.forTeleOp(map);
+        teleOps.deploy();
+        teleOps.stow();
+        verify(left, never()).setPosition(anyDouble());
+        verify(right, never()).setPosition(anyDouble());
+
+        teleOps.allowDeploy();
+        verify(left).setPosition(0.1);
+        verify(right).setPosition(0.8);
+        assertEquals(Intake.State.STOWED, teleOps.getState());
     }
 
     @Test

@@ -45,13 +45,18 @@ public class Shooter {
 
     /** Working out the RPM tables takes about two seconds on the Control Hub, the first time only. */
     public Shooter(HardwareMap hardwareMap, Alliance alliance) {
-        this(hardwareMap, alliance, new Gates(hardwareMap));
+        this(hardwareMap, new Gates(hardwareMap), new LimelightCamera(hardwareMap, alliance));
     }
 
-    private Shooter(HardwareMap hardwareMap, Alliance alliance, Gates gates) {
+    /** For a TeleOp: the gates and the camera don't move until start() (see Gates.forTeleOp). */
+    public static Shooter forTeleOp(HardwareMap hardwareMap, Alliance alliance) {
+        return new Shooter(hardwareMap, Gates.forTeleOp(hardwareMap), LimelightCamera.forTeleOp(hardwareMap, alliance));
+    }
+
+    private Shooter(HardwareMap hardwareMap, Gates gates, LimelightCamera camera) {
         this(new BallLauncher(Flywheel.pollen(hardwareMap), RpmTable.forLauncher(LaunchModel.Launcher.POLLEN), gates.pollen),
                 new BallLauncher(Flywheel.nectar(hardwareMap), RpmTable.forLauncher(LaunchModel.Launcher.NECTAR), gates.nectar),
-                gates, new LimelightCamera(hardwareMap, alliance));
+                gates, camera);
     }
 
     /** From parts already made, for tests. */
@@ -75,6 +80,8 @@ public class Shooter {
     public void start() {
         nectar.flywheel.reset();
         pollen.flywheel.reset();
+        gates.start();
+        camera.start();
     }
 
     /**

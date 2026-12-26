@@ -81,8 +81,9 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
 
         telemetryM = PanelsTelemetry.INSTANCE.getTelemetry();
 
-        shooter = new Shooter(hardwareMap, alliance);
-        intake = new Intake(hardwareMap);
+        // INIT comes between AUTO and TELEOP, when nothing may move: they're put in place at START
+        shooter = Shooter.forTeleOp(hardwareMap, alliance);
+        intake = Intake.forTeleOp(hardwareMap);
         collect = follower != null ? new CollectAssist(follower, shooter.camera, intake, shooter.poses) : null;
 
         shooter.check(status);
@@ -104,7 +105,7 @@ public class MoreThanDrivingTestTeleOp extends OpMode {
             drive.start();
         }
         shooter.start();
-        intake.allowDeploy();  // the intake stays stowed through INIT
+        intake.allowDeploy();  // and stows it, if the auto left it out
     }
 
     @Override

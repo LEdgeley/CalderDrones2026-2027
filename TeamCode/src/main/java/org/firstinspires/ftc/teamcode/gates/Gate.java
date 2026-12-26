@@ -21,11 +21,17 @@ public class Gate {
     /** Remembered, so the servo is only written when the gate changes. */
     private boolean open = false;
 
-    Gate(HardwareMap hardwareMap, String name, DoubleSupplier openPosition, DoubleSupplier closedPosition) {
+    /** closeNow: false for a TeleOp, whose INIT mustn't move anything (Gates.forTeleOp). */
+    Gate(HardwareMap hardwareMap, String name, DoubleSupplier openPosition, DoubleSupplier closedPosition, boolean closeNow) {
         this.name = name;
         this.openPosition = openPosition;
         this.closedPosition = closedPosition;
-        servo = Devices.get(hardwareMap, Servo.class, name, s -> s.setPosition(closedPosition.getAsDouble()));
+        servo = Devices.get(hardwareMap, Servo.class, name, s -> { if (closeNow) s.setPosition(closedPosition.getAsDouble()); });
+    }
+
+    /** At START: closed, if it isn't open for a feed. */
+    void start() {
+        if (servo != null && !open) servo.setPosition(closedPosition.getAsDouble());
     }
 
     /** Let one ball through. */
