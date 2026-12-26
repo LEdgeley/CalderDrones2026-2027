@@ -59,7 +59,7 @@ import java.util.function.Supplier;
  *  4. Drive round to the scoring side, whose CELL is now up, and shoot everything, from as close to the
  *     corner as permits a clean shot (CORNER_SPOT).
  *  5. As soon as all stored Pollen and Nectar are fired, seek out four more: from the scoring wall's FLOWER,
- *     then off the floor. They're kept for TeleOp.
+ *     then off the floor. If there's time, shoot those too; otherwise they're kept for TeleOp.
  *  6. Park, abandoning previous tasks when time is short. Aim to be parked by 27 seconds (parkBySeconds)
  *     to allow for unforeseen delays.
  *
@@ -68,7 +68,8 @@ import java.util.function.Supplier;
  * RedHalf.backAwayX it backs away.
  *
  * Whatever step it's on, it goes to park when there's only just time to. It shoots at whichever CELL is
- * up (UpCell), so if the HIVE doesn't tip, step 4 shoots at the audience CELL again.
+ * up (UpCell), so if the HIVE doesn't tip, step 4 shoots at the audience CELL again. If a team mate has tipped
+ * it back since, it goes round to the audience side when there's time to shoot there and still park.
  *
  * Nothing senses how many balls are on board: it counts the intake's pickups, which rely on Intake's
  * pickup settings. To empty the robot it feeds each launcher four times, as an empty feed does nothing.
@@ -93,9 +94,12 @@ public class ImprovedAuto extends LinearOpMode {
      */
     public static double closeEnoughDegrees = 5.0;
     public static double closeEnoughSeconds = 0.5;
-    /** Aimed, but the camera can't say whether the CELL is up: shoot anyway after this long. */
+    /** Aimed, but the camera hasn't worked all match, so can't say whether the CELL is up: shoot anyway after this long. */
     public static double cellUnsureSeconds = 0.75;
-    /** Give up a volley once the camera has seen the CELL down for this long. */
+    /**
+     * Give up a volley once the camera has seen the CELL down for this long, or has been aimed at it for this
+     * long without seeing its tags: they face away from the robot when it's down.
+     */
     public static double cellDownSeconds = 1.0;
 
     // The tip
@@ -121,7 +125,7 @@ public class ImprovedAuto extends LinearOpMode {
     public static double autoSeconds = 30.0;
     /** Be parked by this time in the match, which leaves the rest for anything that delays it. */
     public static double parkBySeconds = 27.0;
-    /** Leave the red wall's FLOWER with this long in hand after getting to the corner, to shoot what's collected. */
+    /** How long to allow for shooting everything on board. */
     public static double lastVolleySeconds = 2.5;
     /** Only go to a FLOWER if there will be at least this long there. */
     public static double minFlowerSeconds = 1.0;
@@ -183,6 +187,8 @@ public class ImprovedAuto extends LinearOpMode {
     private double fullSince = Double.NaN;
     /** The FLOWER the robot is pushed into, or null. */
     private Pose inFlower = null;
+    /** Whether the camera has seen a CELL up, so it's working. */
+    private boolean cameraWorks = false;
     /** When the last volley ended. */
     private double volleyEnded;
 
@@ -219,6 +225,7 @@ public class ImprovedAuto extends LinearOpMode {
                         new Drive(this::volleySpot, () -> driveLateSeconds, this::canScoreFromHere),
                         new Volley()
                 ), nothing()),
+                shootTheRest(),  // if a team mate had tipped the HIVE by then
                 // 5. Four more
                 conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing()),
                 conditional(this::timeToHunt, sequential(
@@ -228,8 +235,20 @@ public class ImprovedAuto extends LinearOpMode {
                         new Hunt()
                 ), nothing()),
                 // Whoever was in the way of the FLOWER may have gone
-                conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing())
+                conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing()),
+                // Shoot them if there's time. The second is for when the first finds the other CELL up.
+                shootTheRest(),
+                shootTheRest()
         );
+    }
+
+    private Command shootTheRest() {
+        return conditional(this::timeToShoot, sequential(
+                instant(() -> begin("Shooting the rest")),
+                backOffIfNeeded(),
+                new Drive(this::volleySpot, () -> driveLateSeconds, this::canScoreFromHere),
+                new Volley()
+        ), nothing());
     }
 
     private boolean scoringIsUp() {
@@ -364,6 +383,17 @@ public class ImprovedAuto extends LinearOpMode {
         Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), flower.heading());  // as parkTarget() will be
         double back = backOffSeconds + driveSeconds(flower, park);
         return secondsToParkBy() > there + minFlowerSeconds + back + spare;
+    }
+
+    /** Whether there's anything to shoot, and time to shoot it at the CELL that's up and be parked. */
+    private boolean timeToShoot() {
+        if (held() == 0) return false;
+        Pose spot = volleySpot(0);
+        double there = driveSeconds(follower.pose(), spot) + (inFlower != null ? backOffSeconds : 0);
+        // The corner is parked already, so there it can go on shooting until the end
+        if (RedHalf.isParked(spot)) return secondsToParkBy() > there && secondsLeft() > there + lastVolleySeconds;
+        Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), spot.heading());
+        return secondsToParkBy() > there + lastVolleySeconds + driveSeconds(spot, park);
     }
 
     private boolean timeToHunt() {
@@ -551,7 +581,7 @@ public class ImprovedAuto extends LinearOpMode {
             }
             if (cell != HiveTracker.Status.UNSURE) unsureSince = now;
             boolean cellOk = cell == HiveTracker.Status.UP
-                    || (cell == HiveTracker.Status.UNSURE && now - unsureSince > cellUnsureSeconds);
+                    || (cell == HiveTracker.Status.UNSURE && !cameraWorks && now - unsureSince > cellUnsureSeconds);
             if (!cellOk || !isAimed(now)) return;
             for (int i = 0; i < 2; i++) {
                 if (feeds[i] < volleyFeeds && now - lastFeed[i] >= shotIntervalSeconds && launchers[i].isReady()) {
@@ -560,6 +590,11 @@ public class ImprovedAuto extends LinearOpMode {
                     lastFeed[i] = now;
                 }
             }
+        }
+
+        /** Pointing at the CELL with a camera that works, but it can't see the tags. */
+        private boolean isOutOfSight(double now) {
+            return cameraWorks && now - Math.max(unsureSince, closeSince) > cellDownSeconds;
         }
 
         private boolean isAimed(double now) {
@@ -574,6 +609,7 @@ public class ImprovedAuto extends LinearOpMode {
             double now = now();
             if (now - started > volleyTimeoutSeconds) return true;
             if (!Double.isNaN(downSince) && now - downSince > cellDownSeconds) return true;
+            if (isOutOfSight(now)) return true;
             return isEmptied(now);
         }
 
@@ -595,6 +631,10 @@ public class ImprovedAuto extends LinearOpMode {
             running = false;
             aiming = false;
             volleyEnded = now();
+            Pose pose = follower.pose();
+            if (isOutOfSight(volleyEnded) && upCell.get() == HiveCells.nearest(ALLIANCE, pose.x(), pose.y())) {
+                upCell.assumeTipped(volleyEnded);
+            }
             setHeld(isEmptied(now()) ? 0 : held() - Math.max(feeds[0], feeds[1]));
         }
     }
@@ -772,6 +812,7 @@ public class ImprovedAuto extends LinearOpMode {
         follower.update();
         shooter.update(ALLIANCE, follower.pose());
         upCell.update(shooter.hive.status(HiveTarget.Cell.AUDIENCE), shooter.hive.status(HiveTarget.Cell.SCORING), now());
+        if (shooter.hive.lastSeenUp() != null) cameraWorks = true;
         intake.update();
         watchLoad();
         collect.update(shooter.camera.findBalls(), ALLIANCE);
