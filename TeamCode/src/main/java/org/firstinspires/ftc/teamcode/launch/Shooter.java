@@ -2,12 +2,14 @@ package org.firstinspires.ftc.teamcode.launch;
 
 import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import com.pedropathing.utils.Angle;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.flywheel.Flywheel;
 import org.firstinspires.ftc.teamcode.gates.Gates;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
+import org.firstinspires.ftc.teamcode.helpers.Units;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.firstinspires.ftc.teamcode.vision.HiveAim;
 import org.firstinspires.ftc.teamcode.vision.HiveCells;
@@ -147,6 +149,14 @@ public class Shooter {
     /** Whether the robot, turning at turnRate (rad/s), is pointing at the target and settled. */
     public boolean isLocked(double turnRate) {
         return HiveAim.isLocked(headingError(), turnRate);
+    }
+
+    /**
+     * Whether a robot moving at this velocity (inches/s) has stopped, for a shot aimed standing still. The ball
+     * keeps the robot's velocity, so even coasting the last inch to a stop can carry it past the CELL.
+     */
+    public static boolean isStill(Velocity velocity) {
+        return Units.inchesToMetres(Math.hypot(velocity.vx, velocity.vy)) < MovingShot.stillSpeed;
     }
 
     public boolean hasFault() {
