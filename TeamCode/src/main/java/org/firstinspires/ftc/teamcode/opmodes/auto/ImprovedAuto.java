@@ -54,7 +54,8 @@ import java.util.function.Supplier;
  * Red's 30 second auto, usually from Test Auto's starting place:
  *
  *  1. Shoot the four preloaded Pollen into the audience CELL. With its three Nectar that tips the HIVE.
- *  2. Wait there, facing the HIVE with the intake out, for what spills. The spot is short of where the
+ *  2. Leave as soon as it starts to tip. When our partner has a FLOWER (or with waitForSpill), wait there first,
+ *     facing the HIVE with the intake out, for what spills. The spot is short of where the
  *     balls land, so they reach the robot along the floor (G409: no catching them).
  *  3. If that isn't four, collect more from the red wall's FLOWER.
  *  4. Drive round to the scoring side, whose CELL is now up, and shoot everything, from as close to the
@@ -112,18 +113,19 @@ public class ImprovedAuto extends LinearOpMode {
     public static double cellDownSeconds = 1.0;
 
     // The tip
-    /** From the HIVE starting to tip until its balls have spilled (about 4 s) and rolled to the robot. */
-    public static double tipSeconds = 5.0;
+    /** From the HIVE starting to tip until its balls have spilled and rolled to the robot. */
+    public static double tipSeconds = 4.0;
     /** If the camera still has the CELL up this long after the last shot, it isn't going to tip. */
     public static double noTipSeconds = 2.5;
     /** The longest wait after the last shot, when the camera can't tell. */
     public static double tipWaitSeconds = 6.5;
 
     /**
-     * Whether to wait for the spill. If not, it leaves as soon as the HIVE starts to tip, and fills up at a FLOWER.
-     * It waits anyway when our partner has both FLOWERS, and never does when they collect the spill.
+     * Whether to wait for the spill when both FLOWERS are ours. If not, it leaves as soon as the HIVE starts to tip, and
+     * fills up at a FLOWER, which saves about 4 s. That takes all eight of the FLOWERS' Pollen for the second tip, so it
+     * waits anyway when our partner has a FLOWER. It never does when they collect the spill.
      */
-    public static boolean waitForSpill = true;
+    public static boolean waitForSpill = false;
     /** With our partner's tip under way at tipBySeconds, give it this much longer to finish. */
     public static double partnerTipExtraSeconds = 4.5;
 
@@ -238,10 +240,7 @@ public class ImprovedAuto extends LinearOpMode {
                         instant(() -> begin("Shooting from the park")),
                         new Volley()
                 ), nothing()),
-                instant(() -> {
-                    step = "Parked";
-                    if (!follower.following()) follower.hold(follower.pose());
-                })
+                new StayParked()
         );
     }
 
@@ -351,12 +350,13 @@ public class ImprovedAuto extends LinearOpMode {
         return conditional(() -> timeForFlower(flower, spare), collectFlower(flower, spare), nothing());
     }
 
+    /** Balls from the last volley's tip land on the scoring side, so it only looks there once they're down (G409). */
     private Command huntIfTime(Pose look) {
         // (a partner who stays on the scoring wall is where it would look from)
         return conditional(() -> timeToHunt(look) && !(look == SCORING_LOOK && PartnerPlan.isBlocked(PartnerPlan.Start.SCORING_WALL)), sequential(
                 instant(() -> begin("Looking for more")),
                 driveTo(look),
-                waitUntil(this::spillIsOver),
+                waitUntil(() -> look != SCORING_LOOK || spillIsOver()),
                 new Hunt()
         ), nothing());
     }
@@ -557,7 +557,9 @@ public class ImprovedAuto extends LinearOpMode {
 
     private boolean timeToHunt(Pose look) {
         Pose park = new Pose(parkSpot(0).x(), parkSpot(0).y(), look.heading());
-        return held() < CAPACITY && secondsToParkBy() > driveSeconds(follower.pose(), look)
+        double there = driveSeconds(follower.pose(), look);
+        if (look == SCORING_LOOK) there = Math.max(there, tipWaitSeconds - (now() - volleyEnded));
+        return held() < CAPACITY && secondsToParkBy() > there
                 + CollectAssist.searchTimeoutSeconds + driveSeconds(look, park);
     }
 
@@ -698,6 +700,33 @@ public class ImprovedAuto extends LinearOpMode {
         @Override
         public boolean done() {
             return hasStopped() && goodEnough.getAsBoolean();
+        }
+    }
+
+    /** Holds still to the end. If another robot shoves it out of the LOADING ZONE, it goes straight back in. */
+    private class StayParked extends Step {
+        private Pose holdAt;
+
+        @Override
+        public void start() {
+            step = "Parked";
+            aiming = false;
+            holdAt = follower.pose();
+        }
+
+        @Override
+        public void execute() {
+            Pose pose = follower.pose();
+            if (!RedHalf.isParked(pose)) {
+                double y = Math.max(PARK_SPOTS[1].y(), Math.min(PARK_SPOTS[0].y(), pose.y()));
+                holdAt = new Pose(PARK_SPOTS[0].x(), y, pose.heading());
+            }
+            follower.hold(holdAt);
+        }
+
+        @Override
+        public boolean done() {
+            return false;
         }
     }
 
@@ -888,8 +917,8 @@ public class ImprovedAuto extends LinearOpMode {
         }
 
         private boolean collectsSpill() {
-            boolean flower = PartnerPlan.redFlowerIsOurs() || PartnerPlan.scoringFlowerIsOurs();
-            return !PartnerPlan.takesSpill() && (waitForSpill || !flower);
+            boolean bothFlowers = PartnerPlan.redFlowerIsOurs() && PartnerPlan.scoringFlowerIsOurs();
+            return !PartnerPlan.takesSpill() && (waitForSpill || !bothFlowers);
         }
 
         private boolean isStillUp() {

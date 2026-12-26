@@ -69,8 +69,11 @@ public final class PartnerPlan {
     public static boolean partnerMoves = true;
     /** Whether they shoot their preloads into the raised CELL straight away. */
     public static boolean partnerShootsFirst = false;
-    /** If so, how long into the match to give them to tip it. A tip under way by then is waited for. */
-    public static double tipBySeconds = 10;
+    /**
+     * If so, how long into the match to give them. A tip the camera can see under way by then is waited for, so this
+     * only has to be when it starts to go: about 4 s for a quick partner. Each second more is one less to do it for them.
+     */
+    public static double tipBySeconds = 7;
     /** Which FLOWERS they collect from. */
     public static Flowers partnerFlowers = Flowers.NONE;
     /** Whether they collect the balls that spill when the raised CELL tips. */
@@ -91,7 +94,7 @@ public final class PartnerPlan {
         partnerStart = Start.NONE;
         partnerMoves = true;
         partnerShootsFirst = false;
-        tipBySeconds = 10;
+        tipBySeconds = 7;
         partnerFlowers = Flowers.NONE;
         partnerTakesSpill = false;
         partnerPark = Park.NO;

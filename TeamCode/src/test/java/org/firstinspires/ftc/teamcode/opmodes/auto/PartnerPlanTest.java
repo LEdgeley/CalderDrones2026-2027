@@ -107,7 +107,7 @@ public class PartnerPlanTest {
         menu.change(1);
         pick(PartnerMenu.Question.TIP_BY);
         menu.change(-1);
-        assertEquals(9, PartnerPlan.tipBySeconds, 1e-9);
+        assertEquals(6, PartnerPlan.tipBySeconds, 1e-9);
         for (int i = 0; i < 30; i++) menu.change(1);
         assertEquals(18, PartnerPlan.tipBySeconds, 1e-9);
         pick(PartnerMenu.Question.PARK);
