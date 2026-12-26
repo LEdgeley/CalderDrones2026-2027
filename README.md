@@ -50,11 +50,12 @@ Names are as they appear on the Driver Station. "Robot" means the real robot, "S
 | More Than Driving Test | TeleOp | `MoreThanDrivingTestTeleOp` | The same launching and driving on one gamepad | Robot |
 | Driving Test | TeleOp | `DrivingTestTeleOp` | Drive controls only (`TeleOpDrive`) | Robot |
 | Test Auto | Autonomous | `TestAuto` | Drives path 1, aims at our HIVE and fires four Pollen | Robot |
-| Improved Auto | Autonomous | `ImprovedAuto` | Red only, from Test Auto's start. Shoots the preloads, collects the spill, tops up at the red wall's FLOWER, shoots at the scoring CELL from near the corner, collects four more and parks by 27 s. Never enters blue's half (`RedHalf`) | Robot |
+| Improved Auto | Autonomous | `ImprovedAuto` | Red only. In INIT, gamepad 1's D-pad answers questions about our partner's auto (`PartnerPlan`), which choose where we start, whether we wait for their tip, which FLOWERS we use and where we park. With none answered, it starts from Test Auto's start, shoots the preloads, takes whatever spill is already there without waiting for it, tops up at the red wall's FLOWER, shoots at the scoring CELL from near the corner, collects four more and parks by 27 s. Never enters blue's half (`RedHalf`) | Robot |
 | SIM Red 1 Looping Auto | Sim | `Red1LoopingAuto` | Sim-only stress test: loops collect and shoot with no drivers | Sim |
 | SIM Red 2 Looping Auto | Sim | `Red2LoopingAuto` | As above, Red 2 station | Sim |
 | SIM Blue 1 Looping Auto | Sim | `Blue1LoopingAuto` | As above, Blue 1 station | Sim |
 | SIM Blue 2 Looping Auto | Sim | `Blue2LoopingAuto` | As above, Blue 2 station | Sim |
+| SIM Partner Auto | Sim | `SimPartnerAuto` | A simple partner for the sim's auto tests, from doing nothing to shooting, collecting and parking | Sim |
 | Purist TeleOp | Test | `PuristTeleOp` | Sticks straight to the three wheels, with no Pedro: for checking the wheels' names and directions | Robot |
 | Multi Limelight Example | Vision | `MultiLimelightExample` | Shows two Limelights (`limelightFront`, `limelightBack`) on the Driver Station | Robot |
 | Fly Me To The Wheel | Tuning | `FlyMeToTheWheel` | Holds one flywheel at a target RPM | Tuning |

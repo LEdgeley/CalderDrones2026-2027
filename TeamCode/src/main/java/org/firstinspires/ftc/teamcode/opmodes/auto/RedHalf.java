@@ -44,6 +44,9 @@ public final class RedHalf {
     /** The way past the HIVE, between it and the red wall's FLOWER. */
     private static final double[][] CORRIDOR = {{28, 44}, {26, 72}, {28, 100}};
 
+    /** The same, for when our partner's robot is standing against the red wall there: midway between it and the HIVE's legs. */
+    private static final double[][] NARROW_CORRIDOR = {{32, 52}, {33.5, 72}, {32, 92}};
+
     // Balls to leave alone: in the red FLOWERS (at {0, 48.6} and {48.6, 144}), and hard in a corner
     private static final double[][] FLOWERS = {{3.5, 48.6}, {48.6, 140.5}};
     private static final double FLOWER_RADIUS = 7.0, CORNER = 9.0;
@@ -122,10 +125,13 @@ public final class RedHalf {
     static Pose[] route(Pose from, Pose to) {
         List<Pose> points = new ArrayList<>();
         points.add(from);
-        if (!isLineClear(from, to)) {
+        boolean narrow = PartnerPlan.isBlocked(PartnerPlan.Start.RED_WALL_MIDDLE);
+        boolean passesThem = narrow && Math.min(from.y(), to.y()) < 72 && Math.max(from.y(), to.y()) > 72;
+        if (passesThem || !isLineClear(from, to)) {
             double low = Math.min(from.y(), to.y()) + 1, high = Math.max(from.y(), to.y()) - 1;
-            for (int i = 0; i < CORRIDOR.length; i++) {
-                double[] p = CORRIDOR[from.y() < to.y() ? i : CORRIDOR.length - 1 - i];
+            double[][] corridor = narrow ? NARROW_CORRIDOR : CORRIDOR;
+            for (int i = 0; i < corridor.length; i++) {
+                double[] p = corridor[from.y() < to.y() ? i : corridor.length - 1 - i];
                 if (p[1] > low && p[1] < high) points.add(new Pose(p[0], p[1], to.heading()));
             }
         }
