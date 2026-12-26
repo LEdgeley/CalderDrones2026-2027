@@ -8,12 +8,16 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 
 import org.firstinspires.ftc.teamcode.drive.CollectAssist;
+import org.firstinspires.ftc.teamcode.launch.ScoringPosition;
+import org.firstinspires.ftc.teamcode.launch.ShotQuality;
+import org.firstinspires.ftc.teamcode.vision.Alliance;
 import org.junit.Test;
 
 /** Improved Auto's places and paths keep the whole robot off blue's half and clear of the HIVE's legs. */
 public class RedHalfTest {
-    private static final Pose[] SPOTS = {ImprovedAuto.FIRST_SPOT, ImprovedAuto.AUDIENCE_SPOT, ImprovedAuto.SCORING_SPOT,
-            ImprovedAuto.PARK_SPOT, ImprovedAuto.SECOND_LOOK, ImprovedAuto.SCORING_WALL_FLOWER, ImprovedAuto.RED_WALL_FLOWER};
+    private static final Pose[] SPOTS = {ImprovedAuto.FIRST_SPOT, ImprovedAuto.AUDIENCE_SPOT, ImprovedAuto.CORNER_SPOT, ImprovedAuto.SCORING_SPOT,
+            ImprovedAuto.PARK_SPOTS[0], ImprovedAuto.PARK_SPOTS[1], ImprovedAuto.SCORING_LOOK,
+            ImprovedAuto.SCORING_WALL_FLOWER, ImprovedAuto.RED_WALL_FLOWER};
 
     private static Pose pose(double x, double y, double degrees) {
         return new Pose(x, y, Math.toRadians(degrees));
@@ -43,13 +47,13 @@ public class RedHalfTest {
     @Test
     public void drivesFromAnywhereAHuntCouldEndAreClear() {
         for (double x = 14; x <= 54; x += 5) {
-            for (double y = 12; y <= 37; y += 5) {
+            for (double y = 107; y <= 132; y += 5) {
                 for (double degrees = 0; degrees < 360; degrees += 45) {
                     Pose from = pose(x, y, degrees);
                     if (!RedHalf.isClear(from, true)) continue;
-                    for (Pose to : new Pose[] {ImprovedAuto.SECOND_LOOK, ImprovedAuto.AUDIENCE_SPOT,
-                            ImprovedAuto.SCORING_SPOT, pose(20, 110, degrees)}) {
-                        assertPathClear(from, to);
+                    for (Pose spot : ImprovedAuto.PARK_SPOTS) {
+                        assertPathClear(from, pose(spot.x(), spot.y(), degrees));
+                        assertPathClear(from, pose(ImprovedAuto.PARK_BACK_OUT_X, spot.y(), degrees));
                     }
                 }
             }
@@ -65,10 +69,32 @@ public class RedHalfTest {
     }
 
     @Test
-    public void theShootingSpotInTheLoadingZoneIsParked() {
-        assertTrue(RedHalf.isParked(ImprovedAuto.PARK_SPOT));
-        assertFalse(RedHalf.isParked(ImprovedAuto.SCORING_SPOT));
+    public void theParkingSpotsAreParkedWhicheverWayItFaces() {
+        for (Pose spot : ImprovedAuto.PARK_SPOTS) {
+            for (double degrees = 0; degrees < 360; degrees += 15) {
+                assertTrue(RedHalf.isParked(pose(spot.x(), spot.y(), degrees)));
+            }
+        }
+        assertTrue(RedHalf.isParked(ImprovedAuto.CORNER_SPOT));
+        assertFalse(RedHalf.isParked(ImprovedAuto.SCORING_LOOK));
         assertFalse(RedHalf.isParked(ImprovedAuto.RED_WALL_FLOWER));
+    }
+
+    @Test
+    public void goingFromOneParkingSpotToTheOtherIsAStraightLine() {
+        for (double y = 97; y <= 131; y += 2) {  // from wherever the first was blocked
+            Pose from = pose(ImprovedAuto.PARK_BACK_OUT_X, y, 90);
+            for (Pose spot : ImprovedAuto.PARK_SPOTS) {
+                assertEquals(2, RedHalf.route(from, pose(ImprovedAuto.PARK_BACK_OUT_X, spot.y(), 90)).length);
+                assertEquals(2, RedHalf.route(from, spot).length);
+            }
+        }
+    }
+
+    @Test
+    public void theCornerSpotIsACleanShot() {
+        Pose spot = ImprovedAuto.CORNER_SPOT;
+        assertEquals(ShotQuality.LIKELY, ScoringPosition.grade(ScoringPosition.chanceBoth(Alliance.RED, spot.x(), spot.y())));
     }
 
     @Test

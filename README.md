@@ -50,7 +50,7 @@ Names are as they appear on the Driver Station. "Robot" means the real robot, "S
 | More Than Driving Test | TeleOp | `MoreThanDrivingTestTeleOp` | The same launching and driving on one gamepad | Robot |
 | Driving Test | TeleOp | `DrivingTestTeleOp` | Drive controls only (`TeleOpDrive`) | Robot |
 | Test Auto | Autonomous | `TestAuto` | Drives path 1, aims at our HIVE and fires four Pollen | Robot |
-| Improved Auto | Autonomous | `ImprovedAuto` | Red only, from Test Auto's start. Shoots the preloads, collects the spill, shoots at the scoring CELL, collects from the scoring wall's FLOWER, shoots again and parks. Never enters blue's half (`RedHalf`) | Robot |
+| Improved Auto | Autonomous | `ImprovedAuto` | Red only, from Test Auto's start. Shoots the preloads, collects the spill, tops up at the red wall's FLOWER, shoots at the scoring CELL from near the corner, collects four more and parks by 27 s. Never enters blue's half (`RedHalf`) | Robot |
 | SIM Red 1 Looping Auto | Sim | `Red1LoopingAuto` | Sim-only stress test: loops collect and shoot with no drivers | Sim |
 | SIM Red 2 Looping Auto | Sim | `Red2LoopingAuto` | As above, Red 2 station | Sim |
 | SIM Blue 1 Looping Auto | Sim | `Blue1LoopingAuto` | As above, Blue 1 station | Sim |

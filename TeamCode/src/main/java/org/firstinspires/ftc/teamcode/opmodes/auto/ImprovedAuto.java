@@ -33,6 +33,7 @@ import org.firstinspires.ftc.teamcode.helpers.MatchState;
 import org.firstinspires.ftc.teamcode.helpers.SystemStatus;
 import org.firstinspires.ftc.teamcode.intake.Intake;
 import org.firstinspires.ftc.teamcode.launch.BallLauncher;
+import org.firstinspires.ftc.teamcode.launch.ScoringPosition;
 import org.firstinspires.ftc.teamcode.launch.Shooter;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.vision.Alliance;
@@ -44,6 +45,8 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 import java.util.Collections;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 /**
@@ -52,11 +55,13 @@ import java.util.function.Supplier;
  *  1. Shoot the four preloaded Pollen into the audience CELL. With its three Nectar that tips the HIVE.
  *  2. Wait there, facing the HIVE with the intake out, for what spills. The spot is short of where the
  *     balls land, so they reach the robot along the floor (G409: no catching them).
- *  3. If that isn't four, collect more off the floor, preferring balls on the way to the scoring side.
- *  4. Drive round to the scoring side, whose CELL is now up, and shoot everything.
- *  5. Push into the FLOWER on the scoring wall, until there are four or flowerSeconds have passed.
- *  6. Shoot them, from a spot that's already in the LOADING ZONE (so parked).
- *  7. If there's time, collect from the red wall's FLOWER and come back to park. Otherwise stay parked.
+ *  3. If that isn't four, collect more from the red wall's FLOWER.
+ *  4. Drive round to the scoring side, whose CELL is now up, and shoot everything, from as close to the
+ *     corner as permits a clean shot (CORNER_SPOT).
+ *  5. As soon as all stored Pollen and Nectar are fired, seek out four more: from the scoring wall's FLOWER,
+ *     then off the floor. They're kept for TeleOp.
+ *  6. Park, abandoning previous tasks when time is short. Aim to be parked by 27 seconds (parkBySeconds)
+ *     to allow for unforeseen delays.
  *
  * It must never go into blue's half. Every pose and path keeps the whole robot short of
  * RedHalf.planLimitX, balls that would take it further are left alone, and if it's pushed past
@@ -67,6 +72,9 @@ import java.util.function.Supplier;
  *
  * Nothing senses how many balls are on board: it counts the intake's pickups, which rely on Intake's
  * pickup settings. To empty the robot it feeds each launcher four times, as an empty feed does nothing.
+ *
+ * Another robot may be in the way. A drive that's blocked is given up (stuckSeconds, driveLateSeconds). Then it
+ * skips a FLOWER, but keeps trying other ways to a shooting spot and to park.
  */
 @Autonomous(name = "Improved Auto", group = "Autonomous")
 @Configurable
@@ -99,8 +107,6 @@ public class ImprovedAuto extends LinearOpMode {
     public static double tipWaitSeconds = 6.5;
 
     // Collecting
-    /** No new hunting after this time in the match (seconds), to leave enough for the rest. */
-    public static double huntUntilSeconds = 14.0;
     public static double flowerSeconds = 3.0;
     /** How far from the FLOWER to line up, and how far past touching it to aim for, to keep pushing (inches). */
     public static double flowerApproachInches = 13.0, flowerPushInches = 1.5;
@@ -113,16 +119,22 @@ public class ImprovedAuto extends LinearOpMode {
 
     // The clock
     public static double autoSeconds = 30.0;
-    /** Setting off to park leaves this much to spare. */
-    public static double parkMarginSeconds = 0.7;
-    /** Leave the first FLOWER with this long in hand after getting to the shooting spot, to shoot what's collected. */
+    /** Be parked by this time in the match, which leaves the rest for anything that delays it. */
+    public static double parkBySeconds = 27.0;
+    /** Leave the red wall's FLOWER with this long in hand after getting to the corner, to shoot what's collected. */
     public static double lastVolleySeconds = 2.5;
-    /** Only go to the second FLOWER if there will be at least this long there. */
-    public static double minFlowerSeconds = 1.5;
+    /** Only go to a FLOWER if there will be at least this long there. */
+    public static double minFlowerSeconds = 1.0;
     /** For estimating how long a drive takes: its average speed, the time to get going and stop, and to turn. */
     public static double averageInchesPerSecond = 45, driveOverheadSeconds = 0.8, turnSecondsPerRadian = 0.15;
     /** A drive that takes this much longer than its estimate is blocked: carry on from there. */
     public static double driveLateSeconds = 1.5;
+    /** So is one that has moved less than an inch in this long. */
+    public static double stuckSeconds = 0.5;
+    /** As driveLateSeconds when parking, but sooner, to try somewhere else. */
+    public static double parkLateSeconds = 0.7;
+    /** If it's stopped short of its spot, only shoot from there if the chance of scoring is at least this (0 to 1). */
+    public static double minShotChance = 0.8;
 
     /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
     public static boolean drawOnField = true;
@@ -136,12 +148,19 @@ public class ImprovedAuto extends LinearOpMode {
     static final Pose FIRST_SPOT = facing(HiveTarget.Cell.AUDIENCE, 54, 12);
     /** For shooting at the audience CELL a second time, if it didn't tip: 100%. */
     static final Pose AUDIENCE_SPOT = facing(HiveTarget.Cell.AUDIENCE, 33, 27);
-    /** 99%, and on the way to the scoring wall's FLOWER. */
-    static final Pose SCORING_SPOT = facing(HiveTarget.Cell.SCORING, 33, 118);
-    /** In the LOADING ZONE. 96% for Nectar and Pollen, 98% for Pollen alone. */
-    static final Pose PARK_SPOT = facing(HiveTarget.Cell.SCORING, 20, 110);
-    /** On the way to the scoring side, looking along it, for a second look for balls. */
-    static final Pose SECOND_LOOK = poseFactory.of(28, 34, 90);
+    /**
+     * As close to the corner as permits a clean shot: 92% for Nectar and Pollen together, where 90% counts as
+     * likely (ScoringPosition). Nearer the corner it soon drops. It's partly in the LOADING ZONE, so already parked.
+     */
+    static final Pose CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 20, 118);
+    /** Where to park, whichever way the robot faces: the second is for when another robot is in the first. */
+    static final Pose[] PARK_SPOTS = {poseFactory.of(17, 117, 0), poseFactory.of(17, 97, 0)};
+    /** It backs out to here to go from one parking spot to the other: further out, the HIVE's legs are in the way. */
+    static final double PARK_BACK_OUT_X = 35;
+    /** 99%: for when another robot is in the way of the corner. */
+    static final Pose SCORING_SPOT = facing(HiveTarget.Cell.SCORING, 36, 118);
+    /** Looking across the scoring side, for balls that have spilled there. */
+    static final Pose SCORING_LOOK = poseFactory.of(30, 122, 0);
     /** Touching each FLOWER with the intake, square on to it (as in the Looping Autos). */
     static final Pose SCORING_WALL_FLOWER = poseFactory.of(48.6, 131.2, 90);
     static final Pose RED_WALL_FLOWER = poseFactory.of(12.8, 48.6, 180);
@@ -164,6 +183,8 @@ public class ImprovedAuto extends LinearOpMode {
     private double fullSince = Double.NaN;
     /** The FLOWER the robot is pushed into, or null. */
     private Pose inFlower = null;
+    /** When the last volley ended. */
+    private double volleyEnded;
 
     // ---------------- The routine ----------------
 
@@ -171,7 +192,8 @@ public class ImprovedAuto extends LinearOpMode {
         return sequential(
                 race(plan(), waitUntil(this::mustPark)),
                 instant(() -> begin("Park")),
-                conditional(() -> RedHalf.isParked(follower.pose()), nothing(), driveTo(this::parkPose)),
+                backOffIfNeeded(),
+                new Drive(this::parkTarget, () -> parkLateSeconds, () -> RedHalf.isParked(follower.pose())),
                 instant(() -> {
                     step = "Parked";
                     if (!follower.following()) follower.hold(follower.pose());
@@ -183,33 +205,65 @@ public class ImprovedAuto extends LinearOpMode {
         return sequential(
                 // 1. The preloads
                 instant(() -> begin("Preloads")),
-                driveTo(() -> FIRST_SPOT),
+                driveTo(FIRST_SPOT),
                 new Volley(),
                 // 2. The spill
                 new WaitForSpill(),
-                // 3. The floor
-                new Hunt(),
-                conditional(this::canHunt, sequential(driveTo(() -> SECOND_LOOK), new Hunt()), nothing()),
-                // 4. The other side. (With no tip there's been no spill, so there may be nothing to shoot.)
+                // 3. The red wall's FLOWER, unless there are four already
+                conditional(() -> timeForFlower(RED_WALL_FLOWER, lastVolleySeconds),
+                        collectFlower(RED_WALL_FLOWER, lastVolleySeconds), nothing()),
+                // 4. The corner. (With no tip there's been no spill, so there may be nothing to shoot.)
                 conditional(() -> scoringIsUp() || held() > 0, sequential(
                         instant(() -> begin("Second volley")),
-                        driveTo(() -> scoringIsUp() ? SCORING_SPOT : AUDIENCE_SPOT),
+                        backOffIfNeeded(),
+                        new Drive(this::volleySpot, () -> driveLateSeconds, this::canScoreFromHere),
                         new Volley()
                 ), nothing()),
-                // 5. The FLOWER on the scoring wall
-                collectFlower(SCORING_WALL_FLOWER, () -> lastVolleySeconds),
-                // 6. Shoot, from the LOADING ZONE if it's the scoring CELL that's up
-                instant(() -> begin("Third volley")),
-                driveTo(() -> scoringIsUp() || !timeForAudienceVolley() ? PARK_SPOT : AUDIENCE_SPOT),
-                conditional(() -> upCell.get() == HiveCells.nearest(ALLIANCE, follower.pose().x(), follower.pose().y()),
-                        new Volley(), nothing()),
-                // 7 and 8. The red wall's FLOWER, if there's time
-                conditional(this::timeForSecondFlower, collectFlower(RED_WALL_FLOWER, () -> 0.0), nothing())
+                // 5. Four more
+                conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing()),
+                conditional(this::timeToHunt, sequential(
+                        instant(() -> begin("Looking for more")),
+                        driveTo(SCORING_LOOK),
+                        waitUntil(this::spillIsOver),
+                        new Hunt()
+                ), nothing()),
+                // Whoever was in the way of the FLOWER may have gone
+                conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing())
         );
     }
 
     private boolean scoringIsUp() {
         return upCell.get() == HiveTarget.Cell.SCORING;
+    }
+
+    /** The corner, or the second choice every other try if something's in the way of it. */
+    private Pose volleySpot(int attempt) {
+        if (!scoringIsUp()) return AUDIENCE_SPOT;
+        return attempt % 2 == 0 ? CORNER_SPOT : SCORING_SPOT;
+    }
+
+    /**
+     * Straight to the first parking spot. If that's blocked: straight back out, along to level with the other
+     * one, and in; and so on. It doesn't turn on the way.
+     */
+    private Pose parkTarget(int attempt) {
+        Pose from = follower.pose();
+        Pose spot = PARK_SPOTS[(attempt + 2) / 3 % 2];
+        double x = attempt % 3 == 0 ? spot.x() : PARK_BACK_OUT_X;
+        double y = attempt % 3 == 1 ? from.y() : spot.y();
+        return new Pose(x, y, from.heading());
+    }
+
+    /** On the side of the CELL that's up, and somewhere a shot is likely enough to go in. */
+    private boolean canScoreFromHere() {
+        Pose pose = follower.pose();
+        return upCell.get() == HiveCells.nearest(ALLIANCE, pose.x(), pose.y())
+                && ScoringPosition.chanceBoth(ALLIANCE, pose.x(), pose.y()) >= minShotChance;
+    }
+
+    /** Whether anything the last volley tipped out has landed, so the robot can't catch it (G409). */
+    private boolean spillIsOver() {
+        return now() - volleyEnded > tipWaitSeconds;
     }
 
     private static Command nothing() {
@@ -228,18 +282,13 @@ public class ImprovedAuto extends LinearOpMode {
 
     // ---------------- Driving ----------------
 
-    /** Drives round the HIVE to a pose, from wherever the robot is when the step starts. */
-    private Command driveTo(Supplier<Pose> end) {
-        return sequential(
-                conditional(() -> inFlower != null, backOff(), nothing()),
-                lazy(() -> {
-                    aiming = false;
-                    intake.stow();
-                    Pose from = follower.pose(), to = end.get();
-                    double limit = driveSeconds(from, to) + driveLateSeconds;
-                    return race(follow(follower, RedHalf.path(from, to)), waitMs(limit * 1000));
-                })
-        );
+    /** Drives round the HIVE to a pose, or as near as it can get if it's blocked. */
+    private Command driveTo(Pose end) {
+        return sequential(backOffIfNeeded(), new Drive(attempt -> end, () -> driveLateSeconds, () -> true));
+    }
+
+    private Command backOffIfNeeded() {
+        return conditional(() -> inFlower != null, backOff(), nothing());
     }
 
     /** Straight back from the FLOWER. */
@@ -254,12 +303,16 @@ public class ImprovedAuto extends LinearOpMode {
         );
     }
 
-    /** Lines up square on to the FLOWER, then pushes in. spare: how long to leave after getting to the park spot. */
-    private Command collectFlower(Pose flower, Supplier<Double> spare) {
+    /**
+     * Lines up square on to the FLOWER, then pushes in. If something stopped it getting there, it leaves it.
+     * spare: how long to leave after getting to the LOADING ZONE.
+     */
+    private Command collectFlower(Pose flower, double spare) {
+        Pose lineUp = along(flower, -flowerApproachInches);
         return sequential(
                 instant(() -> begin("Flower")),
-                driveTo(() -> along(flower, -flowerApproachInches)),
-                new PushIntoFlower(flower, spare)
+                driveTo(lineUp),
+                conditional(() -> follower.pose().distance(lineUp) < 6, new PushIntoFlower(flower, spare), nothing())
         );
     }
 
@@ -283,6 +336,10 @@ public class ImprovedAuto extends LinearOpMode {
         return autoSeconds - (now() - startSeconds);
     }
 
+    private double secondsToParkBy() {
+        return parkBySeconds - (now() - startSeconds);
+    }
+
     private static double driveSeconds(Pose from, Pose to) {
         double turn = Math.abs(Angle.normalizeSigned(to.heading() - from.heading()));
         return driveOverheadSeconds + RedHalf.routeInches(from, to) / averageInchesPerSecond + turn * turnSecondsPerRadian;
@@ -292,35 +349,27 @@ public class ImprovedAuto extends LinearOpMode {
     private double parkSeconds() {
         Pose pose = follower.pose();
         if (RedHalf.isParked(pose)) return 0;
-        return driveSeconds(pose, parkPose()) + (inFlower != null ? backOffSeconds : 0);
+        return driveSeconds(pose, parkTarget(0)) + (inFlower != null ? backOffSeconds : 0);
     }
 
     private boolean mustPark() {
-        return !RedHalf.isParked(follower.pose()) && secondsLeft() < parkSeconds() + parkMarginSeconds;
+        return !RedHalf.isParked(follower.pose()) && secondsToParkBy() < parkSeconds();
     }
 
-    /** The parking spot, without turning on the way. */
-    private Pose parkPose() {
-        return new Pose(PARK_SPOT.x(), PARK_SPOT.y(), follower.pose().heading());
-    }
-
-    /** Whether it can shoot at the audience CELL and still get back to park. */
-    private boolean timeForAudienceVolley() {
-        return secondsLeft() > driveSeconds(follower.pose(), AUDIENCE_SPOT) + lastVolleySeconds
-                + driveSeconds(AUDIENCE_SPOT, PARK_SPOT) + parkMarginSeconds;
-    }
-
-    private boolean timeForSecondFlower() {
+    /** Whether there's room for more, and time to get some from this FLOWER, park, and have this long to spare. */
+    private boolean timeForFlower(Pose flower, double spare) {
         if (held() >= CAPACITY) return false;
-        Pose lineUp = along(RED_WALL_FLOWER, -flowerApproachInches);
-        double there = driveSeconds(follower.pose(), lineUp) + flowerApproachInches / averageInchesPerSecond;
-        Pose park = new Pose(PARK_SPOT.x(), PARK_SPOT.y(), RED_WALL_FLOWER.heading());  // as parkPose() will be
-        double back = backOffSeconds + driveSeconds(RED_WALL_FLOWER, park) + parkMarginSeconds;
-        return secondsLeft() > there + minFlowerSeconds + back;
+        double there = driveSeconds(follower.pose(), along(flower, -flowerApproachInches))
+                + flowerApproachInches / averageInchesPerSecond;
+        Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), flower.heading());  // as parkTarget() will be
+        double back = backOffSeconds + driveSeconds(flower, park);
+        return secondsToParkBy() > there + minFlowerSeconds + back + spare;
     }
 
-    private boolean canHunt() {
-        return held() < CAPACITY && now() - startSeconds < huntUntilSeconds;
+    private boolean timeToHunt() {
+        Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), SCORING_LOOK.heading());
+        return held() < CAPACITY && secondsToParkBy() > driveSeconds(follower.pose(), SCORING_LOOK)
+                + CollectAssist.searchTimeoutSeconds + driveSeconds(SCORING_LOOK, park);
     }
 
     // ---------------- Counting balls ----------------
@@ -393,6 +442,71 @@ public class ImprovedAuto extends LinearOpMode {
 
         @Override
         public void end(EndCondition endCondition) {
+        }
+    }
+
+    /**
+     * Drives round the HIVE to target(0), from wherever the robot is when the step starts. If it gets there,
+     * or takes lateSeconds longer than it should, and isn't good enough where it is, it goes to target(1) and so on.
+     */
+    private class Drive extends Step {
+        private final IntFunction<Pose> target;
+        private final Supplier<Double> lateSeconds;
+        private final BooleanSupplier goodEnough;
+        private int attempt;
+        private Pose to;
+        private double giveUpAt;
+        /** Where the robot last got to, and when, for telling whether it's stuck. */
+        private Pose movedTo;
+        private double movedAt;
+
+        Drive(IntFunction<Pose> target, Supplier<Double> lateSeconds, BooleanSupplier goodEnough) {
+            this.target = target;
+            this.lateSeconds = lateSeconds;
+            this.goodEnough = goodEnough;
+        }
+
+        @Override
+        public void start() {
+            aiming = false;
+            intake.stow();
+            attempt = 0;
+            setOff();
+        }
+
+        private void setOff() {
+            Pose from = follower.pose();
+            to = target.apply(attempt);
+            giveUpAt = now() + driveSeconds(from, to) + lateSeconds.get();
+            movedTo = from;
+            movedAt = now();
+            follower.follow(RedHalf.path(from, to));
+        }
+
+        @Override
+        public void execute() {
+            Pose pose = follower.pose();
+            if (pose.distance(movedTo) > 1 || Math.abs(Angle.normalizeSigned(pose.heading() - movedTo.heading())) > 0.1) {
+                movedTo = pose;
+                movedAt = now();
+            }
+            if (hasStopped()) {
+                attempt++;
+                setOff();
+            } else if (!follower.following()) {
+                setOff();  // keepToRedHalf() interrupted it
+            }
+        }
+
+        private boolean hasStopped() {
+            double now = now();
+            return now > giveUpAt || now - movedAt > stuckSeconds
+                    || (!follower.following() && follower.pose().distance(to) < 4);
+        }
+
+        @Override
+        public boolean done() {
+            return hasStopped() && goodEnough.getAsBoolean();
         }
     }
 
@@ -480,13 +594,14 @@ public class ImprovedAuto extends LinearOpMode {
             if (!running) return;
             running = false;
             aiming = false;
+            volleyEnded = now();
             setHeld(isEmptied(now()) ? 0 : held() - Math.max(feeds[0], feeds[1]));
         }
     }
 
     private static Pose nearestSpot(Pose pose) {
         Pose best = FIRST_SPOT;
-        for (Pose spot : new Pose[] {AUDIENCE_SPOT, SCORING_SPOT, PARK_SPOT}) {
+        for (Pose spot : new Pose[] {AUDIENCE_SPOT, CORNER_SPOT, SCORING_SPOT}) {
             if (pose.distance(spot) < pose.distance(best)) best = spot;
         }
         return best;
@@ -532,7 +647,7 @@ public class ImprovedAuto extends LinearOpMode {
         }
     }
 
-    /** Collects balls off the floor, one after another, until there are four, none are in sight or time's up. */
+    /** Collects balls off the floor, one after another, until there are four or none are in sight. */
     private class Hunt extends Step {
         private boolean noneSeen;
 
@@ -540,7 +655,7 @@ public class ImprovedAuto extends LinearOpMode {
         public void start() {
             step = "Hunting";
             noneSeen = false;
-            if (canHunt()) {
+            if (held() < CAPACITY) {
                 follower.hold(follower.pose());
                 startIntake();
                 collect.start();
@@ -561,7 +676,7 @@ public class ImprovedAuto extends LinearOpMode {
 
         @Override
         public boolean done() {
-            return noneSeen || isFull() || (held() < CAPACITY && !canHunt());
+            return noneSeen || isFull();
         }
 
         @Override
@@ -573,10 +688,10 @@ public class ImprovedAuto extends LinearOpMode {
     /** Drives the intake into the FLOWER, and keeps pushing while its Pollen drop out one at a time. */
     private class PushIntoFlower extends Step {
         private final Pose flower;
-        private final Supplier<Double> spare;
+        private final double spare;
         private double started, arrived;
 
-        PushIntoFlower(Pose flower, Supplier<Double> spare) {
+        PushIntoFlower(Pose flower, double spare) {
             this.flower = flower;
             this.spare = spare;
         }
@@ -599,7 +714,7 @@ public class ImprovedAuto extends LinearOpMode {
         @Override
         public boolean done() {
             return isFull() || now() - arrived > flowerSeconds
-                    || secondsLeft() < parkSeconds() + parkMarginSeconds + spare.get();
+                    || secondsToParkBy() < parkSeconds() + spare;
         }
     }
 
@@ -616,7 +731,7 @@ public class ImprovedAuto extends LinearOpMode {
         shooter = new Shooter(hardwareMap, ALLIANCE);
         intake = new Intake(hardwareMap);
         collect = new CollectAssist(follower, shooter.camera, intake, shooter.poses);
-        collect.setBallCost(RedHalf.costGoingOnTo(SECOND_LOOK.x(), SECOND_LOOK.y()));
+        collect.setBallCost(RedHalf.costGoingOnTo(PARK_SPOTS[0].x(), PARK_SPOTS[0].y()));
 
         SystemStatus status = new SystemStatus();
         shooter.check(status);
@@ -662,8 +777,7 @@ public class ImprovedAuto extends LinearOpMode {
         collect.update(shooter.camera.findBalls(), ALLIANCE);
         holdAim();
         shooter.setSpeeds(aiming);
-        Scheduler.execute();
-        keepToRedHalf();
+        if (!keepToRedHalf()) Scheduler.execute();
     }
 
     /** While aiming, hold the shooting spot turned to the HIVE. */
@@ -671,11 +785,13 @@ public class ImprovedAuto extends LinearOpMode {
         if (aiming) follower.hold(new Pose(shootFrom.x(), shootFrom.y(), shooter.heading()));
     }
 
-    /** Last thing each loop, so it overrides whatever the step wanted. */
-    private void keepToRedHalf() {
+    /** If the robot has been pushed too near blue's half, backs away instead of running the routine. */
+    private boolean keepToRedHalf() {
         Pose pose = follower.pose();
         double over = RedHalf.reachX(pose, intake.isDeployed()) - RedHalf.backAwayX;
-        if (over > 0) follower.hold(new Pose(pose.x() - over - 4, pose.y(), pose.heading()));
+        if (over <= 0) return false;
+        follower.hold(new Pose(pose.x() - over - 4, pose.y(), pose.heading()));
+        return true;
     }
 
     private void addTelemetry() {
