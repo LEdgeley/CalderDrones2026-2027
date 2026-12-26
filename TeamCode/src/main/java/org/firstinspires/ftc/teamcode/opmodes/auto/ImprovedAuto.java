@@ -44,13 +44,14 @@ import org.firstinspires.ftc.teamcode.vision.HiveTracker;
 import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 /**
- * Red's 30 second auto, from Test Auto's starting place:
+ * Red's 30 second auto, usually from Test Auto's starting place:
  *
  *  1. Shoot the four preloaded Pollen into the audience CELL. With its three Nectar that tips the HIVE.
  *  2. Wait there, facing the HIVE with the intake out, for what spills. The spot is short of where the
@@ -74,6 +75,13 @@ import java.util.function.Supplier;
  * Nothing senses how many balls are on board: it counts the intake's pickups, which rely on Intake's
  * pickup settings and can miss some. So it shoots after any collecting, even with none counted. To empty
  * the robot it feeds each launcher four times, as an empty feed does nothing.
+ *
+ * That's the plan when we're alone, or our partner leaves the HIVE to us. The drivers say what the partner does during
+ * INIT (PartnerMenu), and PartnerPlan has what changes:
+ *  - we start somewhere the partner doesn't;
+ *  - if they shoot at the raised CELL straight away, we wait at the scoring CELL, ready to shoot when their tip
+ *    brings it up. If it hasn't tipped by tipBySeconds, we go and tip it for them, then carry on from step 2;
+ *  - we leave the FLOWERS and the spill they collect, and park at the other end of the LOADING ZONE.
  *
  * Another robot may be in the way. A drive that's blocked is given up (stuckSeconds, driveLateSeconds). Then it
  * skips a FLOWER, but keeps trying other ways to a shooting spot and to park.
@@ -110,6 +118,14 @@ public class ImprovedAuto extends LinearOpMode {
     public static double noTipSeconds = 2.5;
     /** The longest wait after the last shot, when the camera can't tell. */
     public static double tipWaitSeconds = 6.5;
+
+    /**
+     * Whether to wait for the spill. If not, it leaves as soon as the HIVE starts to tip, and fills up at a FLOWER.
+     * It waits anyway when our partner has both FLOWERS, and never does when they collect the spill.
+     */
+    public static boolean waitForSpill = true;
+    /** With our partner's tip under way at tipBySeconds, give it this much longer to finish. */
+    public static double partnerTipExtraSeconds = 4.5;
 
     // Collecting
     public static double flowerSeconds = 3.0;
@@ -150,7 +166,6 @@ public class ImprovedAuto extends LinearOpMode {
     private static final int CAPACITY = 4;
 
     private static final PoseFactory poseFactory = PoseFactory.degrees();
-    static final Pose START = poseFactory.of(8.3, 23, 180);
     /** 97% for both kinds of ball, and clear of the wall. The front of the intake is short of y = 28, where the furthest balls land. */
     static final Pose FIRST_SPOT = facing(HiveTarget.Cell.AUDIENCE, 54, 12);
     /** For shooting at the audience CELL a second time, if it didn't tip: 100%. */
@@ -161,6 +176,11 @@ public class ImprovedAuto extends LinearOpMode {
      */
     static final Pose CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 20, 118);
     /**
+     * For when our partner parks at the scoring end: as far to the audience end of the LOADING ZONE as permits a
+     * fair shot (about 88% for both), and parked as well.
+     */
+    static final Pose LOW_CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 13, 100);
+    /**
      * Where to park with nothing to shoot, whichever way the robot faces: the second is for when another
      * robot is in the first.
      */
@@ -169,8 +189,12 @@ public class ImprovedAuto extends LinearOpMode {
     static final double PARK_BACK_OUT_X = 35;
     /** 99%: for when another robot is in the way of the corner. */
     static final Pose SCORING_SPOT = facing(HiveTarget.Cell.SCORING, 36, 118);
+    /** 100%: for when our partner stays on the scoring wall, beside that one. */
+    static final Pose FAR_SCORING_SPOT = facing(HiveTarget.Cell.SCORING, 45, 120);
     /** Looking across the scoring side, for balls that have spilled there. */
     static final Pose SCORING_LOOK = poseFactory.of(30, 122, 0);
+    /** Looking at where the audience CELL's balls spill. */
+    static final Pose AUDIENCE_LOOK = poseFactory.of(30, 20, 35);
     /** Touching each FLOWER with the intake, square on to it (as in the Looping Autos). */
     static final Pose SCORING_WALL_FLOWER = poseFactory.of(48.6, 131.2, 90);
     static final Pose RED_WALL_FLOWER = poseFactory.of(12.8, 48.6, 180);
@@ -195,6 +219,8 @@ public class ImprovedAuto extends LinearOpMode {
     private boolean mayHaveBalls = true;
     /** The FLOWER the robot is pushed into, or null. */
     private Pose inFlower = null;
+    /** The FLOWERS it has pushed into: they only have four Pollen. */
+    private final Set<Pose> visited = new HashSet<>();
     /** Whether the camera has seen a CELL up, so it's working. */
     private boolean cameraWorks = false;
     /** When the last volley ended. */
@@ -220,16 +246,27 @@ public class ImprovedAuto extends LinearOpMode {
     }
 
     private Command plan() {
-        return sequential(
+        return conditional(PartnerPlan::shootsFirst, sequential(
+                waitForPartner(),
+                conditional(this::scoringIsUp, afterPartnersTip(), sequential(tipForPartner(), afterOurVolley()))
+        ), sequential(
                 // 1. The preloads
                 instant(() -> begin("Preloads")),
-                driveTo(FIRST_SPOT),
+                new Drive(attempt -> firstSpot(), () -> driveLateSeconds, () -> true),
                 new Volley(),
+                afterOurVolley()
+        ));
+    }
+
+    /** Steps 2 to 5, after shooting the preloads at the audience CELL. */
+    private Command afterOurVolley() {
+        return sequential(
                 // 2. The spill
                 new WaitForSpill(),
                 // 3. The red wall's FLOWER, unless there are four already
-                conditional(() -> timeForFlower(RED_WALL_FLOWER, lastVolleySeconds),
-                        collectFlower(RED_WALL_FLOWER, lastVolleySeconds), nothing()),
+                conditional(PartnerPlan::redFlowerIsOurs,
+                        flowerIfTime(RED_WALL_FLOWER, lastVolleySeconds),
+                        conditional(PartnerPlan::scoringFlowerIsOurs, flowerIfTime(SCORING_WALL_FLOWER, lastVolleySeconds), nothing())),
                 // 4. The corner. (With no tip there's been no spill, so there may be nothing to shoot.)
                 conditional(() -> scoringIsUp() || held() > 0, sequential(
                         instant(() -> begin("Second volley")),
@@ -239,19 +276,89 @@ public class ImprovedAuto extends LinearOpMode {
                 ), nothing()),
                 shootTheRest(),  // if a team mate had tipped the HIVE by then
                 // 5. Four more
-                conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing()),
-                conditional(this::timeToHunt, sequential(
-                        instant(() -> begin("Looking for more")),
-                        driveTo(SCORING_LOOK),
-                        waitUntil(this::spillIsOver),
-                        new Hunt()
-                ), nothing()),
+                conditional(this::scoringFlowerIsNext, flowerIfTime(SCORING_WALL_FLOWER, 0), nothing()),
+                huntIfTime(SCORING_LOOK),
                 // Whoever was in the way of the FLOWER may have gone
-                conditional(() -> timeForFlower(SCORING_WALL_FLOWER, 0), collectFlower(SCORING_WALL_FLOWER, 0), nothing()),
+                conditional(this::scoringFlowerIsNext, flowerIfTime(SCORING_WALL_FLOWER, 0), nothing()),
                 // Shoot them if there's time. The second is for when the first finds the other CELL up.
                 shootTheRest(),
                 shootTheRest()
         );
+    }
+
+    /** Ours, and not already used for step 3. */
+    private boolean scoringFlowerIsNext() {
+        return PartnerPlan.scoringFlowerIsOurs() && (PartnerPlan.redFlowerIsOurs() || !visited.contains(SCORING_WALL_FLOWER));
+    }
+
+    // ---------------- With a partner who shoots first ----------------
+
+    /** Lines up on the scoring CELL while our partner shoots at the audience one, until it tips or their time's up. */
+    private Command waitForPartner() {
+        return sequential(
+                instant(() -> begin("Going to wait")),
+                new Drive(this::waitSpot, () -> driveLateSeconds, this::isGoodSpot),
+                new WaitForPartner()
+        );
+    }
+
+    /** The surest shot, or the corner if our partner needs to get past to the scoring wall's FLOWER. */
+    private Pose waitSpot(int attempt) {
+        boolean cornerFirst = !PartnerPlan.scoringFlowerIsOurs();
+        boolean cornerFree = PartnerPlan.isScoringEndFree(PartnerPlan.tipBySeconds + lastVolleySeconds);
+        return cornerFree && cornerFirst == (attempt % 2 == 0) ? CORNER_SPOT : scoringSpot();
+    }
+
+    /** The scoring CELL's up: empty the robot into it, then fetch more and shoot again for as long as there's time. */
+    private Command afterPartnersTip() {
+        return sequential(
+                instant(() -> begin("After partner's tip")),
+                new Volley(),
+                shootTheRest(),
+                fetchMore(),
+                shootTheRest(),
+                shootTheRest(),
+                fetchMore(),
+                shootTheRest(),
+                shootTheRest()
+        );
+    }
+
+    /** From a FLOWER that's ours and hasn't been used, or off the floor. */
+    private Command fetchMore() {
+        return conditional(() -> isUnused(SCORING_WALL_FLOWER), flowerIfTime(SCORING_WALL_FLOWER, 0),
+                conditional(() -> isUnused(RED_WALL_FLOWER), flowerIfTime(RED_WALL_FLOWER, 0),
+                        conditional(PartnerPlan::takesSpill, huntIfTime(SCORING_LOOK), huntIfTime(AUDIENCE_LOOK))));
+    }
+
+    private boolean isUnused(Pose flower) {
+        boolean ours = flower == RED_WALL_FLOWER ? PartnerPlan.redFlowerIsOurs() : PartnerPlan.scoringFlowerIsOurs();
+        return ours && !visited.contains(flower);
+    }
+
+    /** Our partner hasn't tipped the HIVE, so shoot at the audience CELL ourselves. If it tips on the way, there's no need. */
+    private Command tipForPartner() {
+        return sequential(
+                instant(() -> begin("Tipping for partner")),
+                race(new Drive(this::audienceSpot, () -> driveLateSeconds, this::canScoreFromHere), waitUntil(this::scoringIsUp)),
+                conditional(this::scoringIsUp, nothing(), new Volley())
+        );
+    }
+
+    // ---------------- Parts of the routine ----------------
+
+    private Command flowerIfTime(Pose flower, double spare) {
+        return conditional(() -> timeForFlower(flower, spare), collectFlower(flower, spare), nothing());
+    }
+
+    private Command huntIfTime(Pose look) {
+        // (a partner who stays on the scoring wall is where it would look from)
+        return conditional(() -> timeToHunt(look) && !(look == SCORING_LOOK && PartnerPlan.isBlocked(PartnerPlan.Start.SCORING_WALL)), sequential(
+                instant(() -> begin("Looking for more")),
+                driveTo(look),
+                waitUntil(this::spillIsOver),
+                new Hunt()
+        ), nothing());
     }
 
     private Command shootTheRest() {
@@ -269,8 +376,32 @@ public class ImprovedAuto extends LinearOpMode {
 
     /** The corner, or the second choice every other try if something's in the way of it. */
     private Pose volleySpot(int attempt) {
-        if (!scoringIsUp()) return AUDIENCE_SPOT;
-        return attempt % 2 == 0 ? CORNER_SPOT : SCORING_SPOT;
+        if (!scoringIsUp()) return audienceSpot(attempt);
+        return attempt % 2 == 0 ? parkedSpot() : scoringSpot();
+    }
+
+    private Pose audienceSpot(int attempt) {
+        return attempt % 2 == 0 ? AUDIENCE_SPOT : FIRST_SPOT;
+    }
+
+    /** For the preloads. A partner who stays on the audience wall is where we'd usually go. */
+    private static Pose firstSpot() {
+        return PartnerPlan.isBlocked(PartnerPlan.Start.AUDIENCE_WALL) ? AUDIENCE_SPOT : FIRST_SPOT;
+    }
+
+    private static Pose scoringSpot() {
+        return PartnerPlan.isBlocked(PartnerPlan.Start.SCORING_WALL) ? FAR_SCORING_SPOT : SCORING_SPOT;
+    }
+
+    /** The shooting spot that's parked as well: the corner, or the other end of the LOADING ZONE once our partner needs that one. */
+    private Pose parkedSpot() {
+        double there = autoSeconds - secondsLeft() + driveSeconds(follower.pose(), CORNER_SPOT);
+        return PartnerPlan.isScoringEndFree(there) ? CORNER_SPOT : LOW_CORNER_SPOT;
+    }
+
+    /** The first choice of parking spot, or the second. */
+    private static Pose parkSpot(int choice) {
+        return PARK_SPOTS[PartnerPlan.parkAtAudienceEnd() ? 1 - choice : choice];
     }
 
     /**
@@ -288,9 +419,9 @@ public class ImprovedAuto extends LinearOpMode {
      * It doesn't turn on the way to a parking spot.
      */
     private Pose parkTarget(int attempt) {
-        if (attempt == 0 && hasShotForCorner()) return CORNER_SPOT;
+        if (attempt == 0 && hasShotForCorner()) return parkedSpot();
         Pose from = follower.pose();
-        Pose spot = PARK_SPOTS[(attempt + 2) / 3 % 2];
+        Pose spot = parkSpot((attempt + 2) / 3 % 2);
         double x = attempt % 3 == 0 ? spot.x() : PARK_BACK_OUT_X;
         double y = attempt % 3 == 1 ? from.y() : spot.y();
         return new Pose(x, y, from.heading());
@@ -408,7 +539,7 @@ public class ImprovedAuto extends LinearOpMode {
         if (held() >= CAPACITY) return false;
         double there = driveSeconds(follower.pose(), along(flower, -flowerApproachInches))
                 + flowerApproachInches / averageInchesPerSecond;
-        Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), flower.heading());  // as parkTarget() will be
+        Pose park = new Pose(parkSpot(0).x(), parkSpot(0).y(), flower.heading());  // as parkTarget() will be
         double back = backOffSeconds + driveSeconds(flower, park);
         return secondsToParkBy() > there + minFlowerSeconds + back + spare;
     }
@@ -420,14 +551,14 @@ public class ImprovedAuto extends LinearOpMode {
         double there = driveSeconds(follower.pose(), spot) + (inFlower != null ? backOffSeconds : 0);
         // The corner is parked already, so there it can go on shooting until the end
         if (RedHalf.isParked(spot)) return secondsToParkBy() > there && secondsLeft() > there + lastVolleySeconds;
-        Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), spot.heading());
+        Pose park = new Pose(parkSpot(0).x(), parkSpot(0).y(), spot.heading());
         return secondsToParkBy() > there + lastVolleySeconds + driveSeconds(spot, park);
     }
 
-    private boolean timeToHunt() {
-        Pose park = new Pose(PARK_SPOTS[0].x(), PARK_SPOTS[0].y(), SCORING_LOOK.heading());
-        return held() < CAPACITY && secondsToParkBy() > driveSeconds(follower.pose(), SCORING_LOOK)
-                + CollectAssist.searchTimeoutSeconds + driveSeconds(SCORING_LOOK, park);
+    private boolean timeToHunt(Pose look) {
+        Pose park = new Pose(parkSpot(0).x(), parkSpot(0).y(), look.heading());
+        return held() < CAPACITY && secondsToParkBy() > driveSeconds(follower.pose(), look)
+                + CollectAssist.searchTimeoutSeconds + driveSeconds(look, park);
     }
 
     // ---------------- Counting balls ----------------
@@ -674,25 +805,66 @@ public class ImprovedAuto extends LinearOpMode {
 
     private static Pose nearestSpot(Pose pose) {
         Pose best = FIRST_SPOT;
-        for (Pose spot : new Pose[] {AUDIENCE_SPOT, CORNER_SPOT, SCORING_SPOT}) {
+        for (Pose spot : new Pose[] {AUDIENCE_SPOT, CORNER_SPOT, SCORING_SPOT, FAR_SCORING_SPOT, LOW_CORNER_SPOT}) {
             if (pose.distance(spot) < pose.distance(best)) best = spot;
         }
         return best;
     }
 
-    /** Holds still, facing the HIVE with the intake out, until the spill has come or isn't going to. */
+    /**
+     * Aims at the scoring CELL from where it was driven to, with the flywheels at speed, until the camera sees it
+     * up or our partner has had their time.
+     */
+    private class WaitForPartner extends Step {
+        @Override
+        public void start() {
+            step = "Waiting for partner";
+            shootFrom = follower.pose();
+            shooter.startAiming();
+            aiming = true;
+            holdAim();
+        }
+
+        @Override
+        public void execute() {  // loopOnce() holds the aim
+        }
+
+        @Override
+        public boolean done() {
+            if (shooter.hive.status(HiveTarget.Cell.SCORING) == HiveTracker.Status.UP) return true;
+            double late = autoSeconds - secondsLeft() - PartnerPlan.tipBySeconds;
+            return late > (isTipping() ? partnerTipExtraSeconds : 0);
+        }
+
+        /** The camera can see the HIVE, and neither CELL is up and still. */
+        private boolean isTipping() {
+            return shooter.hive.isInView() && shooter.hive.status(HiveTarget.Cell.AUDIENCE) != HiveTracker.Status.UP;
+        }
+
+        @Override
+        public void end(EndCondition endCondition) {
+            aiming = false;
+        }
+    }
+
+    /**
+     * Holds still, facing the HIVE with the intake out, until the spill has come or isn't going to. If we're not
+     * collecting the spill, only until the HIVE starts to tip, with the intake in.
+     */
     private class WaitForSpill extends Step {
         private double started;
         private Pose holdAt;
         private boolean running = false;
+        private boolean collecting;
 
         @Override
         public void start() {
-            begin("Waiting for the spill");
+            collecting = collectsSpill();
+            begin(collecting ? "Waiting for the spill" : "Waiting for the tip");
             running = true;
             started = now();
             holdAt = new Pose(shootFrom.x(), shootFrom.y(), HiveCells.headingToNearestCell(ALLIANCE, shootFrom.x(), shootFrom.y()));
-            startIntake();
+            if (collecting) startIntake();
         }
 
         @Override
@@ -704,8 +876,8 @@ public class ImprovedAuto extends LinearOpMode {
         public boolean done() {
             if (isFull()) return true;
             double tippedAt = upCell.lastTipSeconds();
-            if (!Double.isNaN(tippedAt)) return now() - tippedAt > tipSeconds;
-            return now() - started > (isStillUp() ? noTipSeconds : tipWaitSeconds);
+            if (!Double.isNaN(tippedAt)) return !collecting || now() - tippedAt > tipSeconds;
+            return now() - started > (isStillUp() || !collecting ? noTipSeconds : tipWaitSeconds);
         }
 
         /** If the camera never saw it go, and can't see it still up, it must have tipped. */
@@ -713,6 +885,11 @@ public class ImprovedAuto extends LinearOpMode {
         public void end(EndCondition endCondition) {
             if (running && Double.isNaN(upCell.lastTipSeconds()) && !isStillUp()) upCell.assumeTipped(started);
             running = false;
+        }
+
+        private boolean collectsSpill() {
+            boolean flower = PartnerPlan.redFlowerIsOurs() || PartnerPlan.scoringFlowerIsOurs();
+            return !PartnerPlan.takesSpill() && (waitForSpill || !flower);
         }
 
         private boolean isStillUp() {
@@ -774,6 +951,7 @@ public class ImprovedAuto extends LinearOpMode {
             started = now();
             arrived = Double.NaN;
             inFlower = flower;
+            visited.add(flower);
             startIntake();
         }
 
@@ -798,7 +976,8 @@ public class ImprovedAuto extends LinearOpMode {
         Scheduler.reset();
         bulkCache = new BulkCache(hardwareMap);
         follower = Constants.create(hardwareMap);
-        follower.setPose(START);
+        PartnerPlan.Start start = PartnerPlan.start();
+        follower.setPose(start.pose);
         follower.update();
 
         shooter = new Shooter(hardwareMap, ALLIANCE);
@@ -809,11 +988,20 @@ public class ImprovedAuto extends LinearOpMode {
         SystemStatus status = new SystemStatus();
         shooter.check(status);
         status.check("Intake", intake.missingDevices());
-        telemetry.addData("Status", "Initialized");
-        status.addTelemetry(telemetry);
-        telemetry.update();
 
-        waitForStart();
+        PartnerMenu menu = new PartnerMenu();
+        while (opModeInInit()) {
+            menu.update(gamepad1);
+            if (PartnerPlan.start() != start) {
+                start = PartnerPlan.start();
+                follower.setPose(start.pose);
+                follower.update();
+            }
+            menu.addTelemetry(telemetry);
+            status.addTelemetry(telemetry);
+            telemetry.update();
+            sleep(20);
+        }
         if (isStopRequested()) {  // cancelled in INIT: nothing ran, so there's nothing to hand to TeleOp
             shooter.camera.stop();
             return;
@@ -829,6 +1017,7 @@ public class ImprovedAuto extends LinearOpMode {
 
         intake.stow();
         MatchState.save(ALLIANCE, follower.pose());
+        PartnerPlan.clear();  // the next match's partner will be another one
         shooter.camera.stop();
     }
 

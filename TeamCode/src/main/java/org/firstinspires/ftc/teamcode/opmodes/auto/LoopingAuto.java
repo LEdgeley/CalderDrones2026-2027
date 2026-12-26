@@ -81,7 +81,7 @@ public abstract class LoopingAuto extends LinearOpMode {
     private Follower follower;
     private BulkCache bulkCache;
     private Shooter shooter;
-    private Intake intake;
+    protected Intake intake;
 
     private boolean aiming = false;
     private int feeds = 0;
@@ -110,28 +110,28 @@ public abstract class LoopingAuto extends LinearOpMode {
         return sequential(
                 driveLinearTo(shootingSpot()),
                 waitMs(waitsForPartner() ? partnerDelayMs : 0),
-                shoot(),
+                shoot(volleyFeeds),
                 instant(intake::deploy),
-                collectFlower(),
+                collectFlower(flowerPose()),
                 driveLinearTo(shootingSpot()),
                 instant(intake::stow),
-                shoot(),
+                shoot(volleyFeeds),
                 Groups.loop(sequential(
                         instant(intake::deploy),
                         drive(this::collectingPath),
                         drive(this::returnPath),
                         instant(intake::stow),
-                        shoot(),
+                        shoot(volleyFeeds),
                         instant(() -> loops++)
                 ))
         );
     }
 
     /** To the FLOWER, then push in, back off and push in again: its Pollen drop one at a time. */
-    private Command collectFlower() {
-        Pose approach = along(flowerPose(), -flowerApproachInches);
-        Pose in = along(flowerPose(), flowerPushInches);
-        Pose out = along(flowerPose(), -flowerBackOffInches);
+    protected Command collectFlower(Pose flower) {
+        Pose approach = along(flower, -flowerApproachInches);
+        Pose in = along(flower, flowerPushInches);
+        Pose out = along(flower, -flowerBackOffInches);
         return sequential(
                 driveLinearTo(approach),
                 push(in, flowerPushMs),
@@ -147,7 +147,7 @@ public abstract class LoopingAuto extends LinearOpMode {
     }
 
     /** Drives a straight line from where the robot is to end, the heading turning steadily to end's. */
-    private Command driveLinearTo(Pose end) {
+    protected Command driveLinearTo(Pose end) {
         return drive(() -> lineFromHere(end));
     }
 
@@ -180,7 +180,7 @@ public abstract class LoopingAuto extends LinearOpMode {
         return Paths.line(from, end).linear(from, end);
     }
 
-    private Command shoot() {
+    protected Command shoot(int feeds) {
         return sequential(
                 instant(this::startAiming),
                 race(
@@ -188,7 +188,7 @@ public abstract class LoopingAuto extends LinearOpMode {
                                 waitUntil(this::readyToFire),
                                 instant(this::fire),
                                 waitMs(shotIntervalMs)
-                        ), volleyFeeds),
+                        ), feeds),
                         waitMs(shootTimeoutMs)
                 )
         );

@@ -16,6 +16,7 @@ import org.junit.Test;
 /** Improved Auto's places and paths keep the whole robot off blue's half and clear of the HIVE's legs. */
 public class RedHalfTest {
     private static final Pose[] SPOTS = {ImprovedAuto.FIRST_SPOT, ImprovedAuto.AUDIENCE_SPOT, ImprovedAuto.CORNER_SPOT, ImprovedAuto.SCORING_SPOT,
+            ImprovedAuto.LOW_CORNER_SPOT, ImprovedAuto.FAR_SCORING_SPOT, ImprovedAuto.AUDIENCE_LOOK,
             ImprovedAuto.PARK_SPOTS[0], ImprovedAuto.PARK_SPOTS[1], ImprovedAuto.SCORING_LOOK,
             ImprovedAuto.SCORING_WALL_FLOWER, ImprovedAuto.RED_WALL_FLOWER};
 
@@ -39,8 +40,35 @@ public class RedHalfTest {
     @Test
     public void everyDriveBetweenSpotsIsClear() {
         for (Pose from : SPOTS) {
-            assertPathClear(ImprovedAuto.START, from);
+            for (PartnerPlan.Start start : PartnerPlan.Start.values()) {
+                if (start != PartnerPlan.Start.NONE) assertPathClear(start.pose, from);
+            }
             for (Pose to : SPOTS) if (from != to) assertPathClear(from, to);
+        }
+    }
+
+    @Test
+    public void everyDriveMissesAPartnerStandingAtTheRedWall() {
+        PartnerPlan.partnerStart = PartnerPlan.Start.RED_WALL_MIDDLE;
+        PartnerPlan.partnerMoves = false;
+        try {
+            double theirSide = PartnerPlan.partnerStart.pose.x() + RedHalf.frontReach;
+            for (Pose from : SPOTS) {
+                for (Pose to : SPOTS) {
+                    if (from == to) continue;
+                    assertPathClear(from, to);
+                    Path path = RedHalf.path(from, to);
+                    for (int i = 0; i <= 200; i++) {
+                        Pose at = path.get(i / 200.0);
+                        for (double[] corner : RedHalf.corners(at, false)) {
+                            assertTrue("from " + from + " to " + to + " hits them at " + at,
+                                    corner[0] > theirSide - 0.25 || corner[1] < 63.25 || corner[1] > 80.75);
+                        }
+                    }
+                }
+            }
+        } finally {
+            PartnerPlan.clear();
         }
     }
 
@@ -77,6 +105,7 @@ public class RedHalfTest {
             }
         }
         assertTrue(RedHalf.isParked(ImprovedAuto.CORNER_SPOT));
+        assertTrue(RedHalf.isParked(ImprovedAuto.LOW_CORNER_SPOT));
         assertFalse(RedHalf.isParked(ImprovedAuto.SCORING_LOOK));
         assertFalse(RedHalf.isParked(ImprovedAuto.RED_WALL_FLOWER));
     }
@@ -96,6 +125,21 @@ public class RedHalfTest {
     public void theCornerSpotIsACleanShot() {
         Pose spot = ImprovedAuto.CORNER_SPOT;
         assertEquals(ShotQuality.LIKELY, ScoringPosition.grade(ScoringPosition.chanceBoth(Alliance.RED, spot.x(), spot.y())));
+    }
+
+    @Test
+    public void theOtherParkedSpotIsAFairShot() {
+        Pose spot = ImprovedAuto.LOW_CORNER_SPOT;
+        assertTrue(ScoringPosition.chanceBoth(Alliance.RED, spot.x(), spot.y()) > 0.85);
+    }
+
+    @Test
+    public void everyStartIsOnOurSideAndClearOfTheLoadingZone() {
+        for (PartnerPlan.Start start : PartnerPlan.Start.values()) {
+            if (start == PartnerPlan.Start.NONE) continue;
+            assertTrue(start.label, RedHalf.isClear(start.pose, false));
+            assertFalse(start.label, RedHalf.isParked(start.pose));
+        }
     }
 
     @Test
