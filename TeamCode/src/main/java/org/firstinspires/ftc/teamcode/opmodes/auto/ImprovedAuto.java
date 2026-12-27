@@ -728,7 +728,10 @@ public class ImprovedAuto extends LinearOpMode {
         }
     }
 
-    /** Holds still to the end. If another robot shoves it out of the LOADING ZONE, it goes straight back in. */
+    /**
+     * Holds still to the end. If another robot shoves it out of the LOADING ZONE, or against the wall (touching it then
+     * loses LEAVE), it goes straight to the nearest place that's parked and clear of the wall.
+     */
     private class StayParked extends Step {
         private Pose holdAt;
 
@@ -742,7 +745,7 @@ public class ImprovedAuto extends LinearOpMode {
         @Override
         public void execute() {
             Pose pose = follower.pose();
-            if (!RedHalf.isParked(pose)) {
+            if (!RedHalf.isParked(pose) || RedHalf.isAtWall(pose)) {
                 double y = Math.max(PARK_SPOTS[1].y(), Math.min(PARK_SPOTS[0].y(), pose.y()));
                 holdAt = new Pose(PARK_SPOTS[0].x(), y, pose.heading());
             }

@@ -38,6 +38,9 @@ public final class RedHalf {
 
     // The red LOADING ZONE with its tape, from the field CAD
     private static final double ZONE_MAX_X = 12.9, ZONE_MIN_Y = 95.9, ZONE_MAX_Y = 118.6;
+    /** A wall the robot is this close to (inches) may be touching it, which loses LEAVE at the end of AUTO. */
+    public static double wallGap = 1.5;
+    private static final double FIELD = 144;
     /** Count as parked only when this far into the LOADING ZONE (inches), as odometry drifts. */
     public static double parkedDepth = 2.0;
 
@@ -83,6 +86,14 @@ public final class RedHalf {
     /** Whether the robot is parked: partly in the red LOADING ZONE. */
     public static boolean isParked(Pose pose) {
         return overlaps(pose, false, 0, ZONE_MIN_Y + parkedDepth, ZONE_MAX_X - parkedDepth, ZONE_MAX_Y - parkedDepth);
+    }
+
+    /** Whether the robot may be touching the field's wall. */
+    static boolean isAtWall(Pose pose) {
+        for (double[] corner : corners(pose, false)) {
+            if (Math.min(corner[0], corner[1]) < wallGap || corner[1] > FIELD - wallGap) return true;
+        }
+        return false;
     }
 
     /** Whether the robot can turn on the spot (the short way) from its heading to this one. */
