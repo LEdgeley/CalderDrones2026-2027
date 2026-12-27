@@ -84,6 +84,10 @@ import java.util.function.Supplier;
  *    brings it up. If it hasn't tipped by tipBySeconds, we go and tip it for them, then carry on from step 2;
  *  - we leave the FLOWERS and the spill they collect, and park at the other end of the LOADING ZONE.
  *
+ * In case they said nothing, or it was wrong, step 1 also looks out for a partner shooting at the same CELL. If the HIVE
+ * starts to tip with two or more preloads still on board, or another robot keeps us off the shooting spot, we take the
+ * preloads round to the scoring CELL and carry on as if they'd said so.
+ *
  * Another robot may be in the way. A drive that's blocked is given up (stuckSeconds, driveLateSeconds). Then it
  * skips a FLOWER, but keeps trying other ways to a shooting spot and to park.
  */
@@ -111,6 +115,10 @@ public class ImprovedAuto extends LinearOpMode {
      * long without seeing its tags: they face away from the robot when it's down.
      */
     public static double cellDownSeconds = 1.0;
+    /** If it can't get still and aimed for the preloads in this long, another robot is pushing it off the spot. */
+    public static double shovedSeconds = 1.5;
+    /** With at least this many preloads left when the HIVE tips, take them straight round to the other CELL. */
+    public static int worthTakingRound = 2;
 
     // The tip
     /** From the HIVE starting to tip until its balls have spilled and rolled to the robot. */
@@ -245,16 +253,18 @@ public class ImprovedAuto extends LinearOpMode {
     }
 
     private Command plan() {
-        return conditional(PartnerPlan::shootsFirst, sequential(
-                waitForPartner(),
-                conditional(this::scoringIsUp, afterPartnersTip(), sequential(tipForPartner(), afterOurVolley()))
-        ), sequential(
+        return conditional(PartnerPlan::shootsFirst, letPartnerTip(), sequential(
                 // 1. The preloads
                 instant(() -> begin("Preloads")),
-                new Drive(attempt -> firstSpot(), () -> driveLateSeconds, () -> true),
-                new Volley(),
-                afterOurVolley()
+                race(new Drive(attempt -> firstSpot(), () -> driveLateSeconds, () -> true), waitUntil(this::scoringIsUp)),
+                conditional(() -> !scoringIsUp() && isGoodSpot(), new Volley(true), nothing()),
+                conditional(this::shouldTakePreloadsRound, letPartnerTip(), afterOurVolley())
         ));
+    }
+
+    /** Someone else tipped the HIVE before we'd shot them, or we never got to shoot. */
+    private boolean shouldTakePreloadsRound() {
+        return mayHaveBalls && (held() == CAPACITY || (scoringIsUp() && held() >= worthTakingRound));
     }
 
     /** Steps 2 to 5, after shooting the preloads at the audience CELL. */
@@ -267,7 +277,7 @@ public class ImprovedAuto extends LinearOpMode {
                         flowerIfTime(RED_WALL_FLOWER, lastVolleySeconds),
                         conditional(PartnerPlan::scoringFlowerIsOurs, flowerIfTime(SCORING_WALL_FLOWER, lastVolleySeconds), nothing())),
                 // 4. The corner. (With no tip there's been no spill, so there may be nothing to shoot.)
-                conditional(() -> scoringIsUp() || held() > 0, sequential(
+                conditional(() -> mayHaveBalls && (scoringIsUp() || held() > 0), sequential(
                         instant(() -> begin("Second volley")),
                         backOffIfNeeded(),
                         new Drive(this::volleySpot, () -> driveLateSeconds, this::canScoreFromHere),
@@ -276,6 +286,11 @@ public class ImprovedAuto extends LinearOpMode {
                 shootTheRest(),  // if a team mate had tipped the HIVE by then
                 // 5. Four more
                 conditional(this::scoringFlowerIsNext, flowerIfTime(SCORING_WALL_FLOWER, 0), nothing()),
+                // If something was in the way of the red wall's FLOWER, shoot these and try it again from this side
+                conditional(() -> isUnused(RED_WALL_FLOWER), sequential(
+                        shootTheRest(),
+                        flowerIfTime(RED_WALL_FLOWER, 0)
+                ), nothing()),
                 huntIfTime(SCORING_LOOK),
                 // Whoever was in the way of the FLOWER may have gone
                 conditional(this::scoringFlowerIsNext, flowerIfTime(SCORING_WALL_FLOWER, 0), nothing()),
@@ -291,6 +306,14 @@ public class ImprovedAuto extends LinearOpMode {
     }
 
     // ---------------- With a partner who shoots first ----------------
+
+    /** Our partner tips the HIVE, and we shoot at the scoring CELL. If they don't manage it, we tip it. */
+    private Command letPartnerTip() {
+        return sequential(
+                waitForPartner(),
+                conditional(this::scoringIsUp, afterPartnersTip(), sequential(tipForPartner(), afterOurVolley()))
+        );
+    }
 
     /** Lines up on the scoring CELL while our partner shoots at the audience one, until it tips or their time's up. */
     private Command waitForPartner() {
@@ -673,7 +696,9 @@ public class ImprovedAuto extends LinearOpMode {
             giveUpAt = now() + driveSeconds(from, to) + lateSeconds.get();
             movedTo = from;
             movedAt = now();
-            follower.follow(RedHalf.path(from, to));
+            // Pedro throws an exception for a path with (almost) no length, which would stop the OpMode
+            if (from.distance(to) < RedHalf.SHORTEST_PATH) follower.hold(to);
+            else follower.follow(RedHalf.path(from, to));
         }
 
         @Override
@@ -737,9 +762,21 @@ public class ImprovedAuto extends LinearOpMode {
         private final double[] lastFeed = new double[2];
         private double started, unsureSince, downSince, closeSince;
         private boolean running = false;
+        /** Whether these are the preloads, which our partner may be shooting at the same CELL. */
+        private final boolean preloads;
+        private boolean aimed;
+
+        Volley() {
+            this(false);
+        }
+
+        Volley(boolean preloads) {
+            this.preloads = preloads;
+        }
 
         @Override
         public void start() {
+            aimed = false;
             launchers[0] = shooter.pollen;
             launchers[1] = shooter.nectar;
             for (int i = 0; i < 2; i++) {
@@ -772,6 +809,7 @@ public class ImprovedAuto extends LinearOpMode {
             if (cell != HiveTracker.Status.UNSURE) unsureSince = now;
             boolean cellOk = cell == HiveTracker.Status.UP
                     || (cell == HiveTracker.Status.UNSURE && !cameraWorks && now - unsureSince > cellUnsureSeconds);
+            if (isAimed(now)) aimed = true;
             if (!cellOk || !isAimed(now)) return;
             for (int i = 0; i < 2; i++) {
                 if (feeds[i] < volleyFeeds && now - lastFeed[i] >= shotIntervalSeconds && launchers[i].isReady()) {
@@ -780,6 +818,11 @@ public class ImprovedAuto extends LinearOpMode {
                     lastFeed[i] = now;
                 }
             }
+        }
+
+        /** Our partner has tipped the HIVE, or another robot won't let us settle on the spot. */
+        private boolean isSpoiled(double now) {
+            return preloads && (scoringIsUp() || (!aimed && now - started > shovedSeconds));
         }
 
         /** Pointing at the CELL with a camera that works, but it can't see the tags. */
@@ -801,7 +844,7 @@ public class ImprovedAuto extends LinearOpMode {
             double now = now();
             if (now - started > volleyTimeoutSeconds || secondsLeft() < lastFeedSeconds) return true;
             if (!Double.isNaN(downSince) && now - downSince > cellDownSeconds) return true;
-            if (isOutOfSight(now)) return true;
+            if (isOutOfSight(now) || isSpoiled(now)) return true;
             return isEmptied(now);
         }
 

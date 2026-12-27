@@ -90,6 +90,17 @@ public class RedHalfTest {
     }
 
     @Test
+    public void theShortestPathWorksInAnyDirection() {
+        Pose to = ImprovedAuto.CORNER_SPOT;
+        for (double degrees = 0; degrees < 360; degrees += 15) {
+            double angle = Math.toRadians(degrees);
+            Pose from = new Pose(to.x() + RedHalf.SHORTEST_PATH * Math.cos(angle),
+                    to.y() + RedHalf.SHORTEST_PATH * Math.sin(angle), to.heading() + 1);
+            RedHalf.path(from, to);
+        }
+    }
+
+    @Test
     public void reachCountsTheCornersAndTheIntake() {
         assertEquals(50 + RedHalf.frontReach, RedHalf.reachX(pose(50, 20, 0), false), 1e-6);
         assertEquals(50 + RedHalf.frontReachDeployed, RedHalf.reachX(pose(50, 20, 0), true), 1e-6);
