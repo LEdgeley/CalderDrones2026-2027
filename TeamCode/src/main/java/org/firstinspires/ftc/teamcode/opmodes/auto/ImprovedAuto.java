@@ -187,9 +187,10 @@ public class ImprovedAuto extends LinearOpMode {
     static final Pose CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 20, 118);
     /**
      * For when our partner parks at the scoring end: as far to the audience end of the LOADING ZONE as permits a
-     * fair shot (about 88% for both), and parked as well.
+     * fair shot (about 87% for both), and parked as well. It's 4 in clear of the wall, as touching that at the end loses
+     * LEAVE. Further out the shot soon gets worse.
      */
-    static final Pose LOW_CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 13, 100);
+    static final Pose LOW_CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 15, 101);
     /**
      * Where to park with nothing to shoot, whichever way the robot faces: the second is for when another
      * robot is in the first.
