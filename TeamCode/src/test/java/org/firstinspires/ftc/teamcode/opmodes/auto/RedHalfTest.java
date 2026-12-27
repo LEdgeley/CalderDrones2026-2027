@@ -122,6 +122,18 @@ public class RedHalfTest {
     }
 
     @Test
+    public void theParkingSpotsAreClearOfTheWallWhicheverWayItFaces() {
+        for (Pose spot : ImprovedAuto.PARK_SPOTS) {
+            for (double degrees = 0; degrees < 360; degrees += 15) {
+                assertFalse(RedHalf.isAtWall(pose(spot.x(), spot.y(), degrees)));
+            }
+        }
+        assertFalse(RedHalf.isAtWall(ImprovedAuto.CORNER_SPOT));
+        assertTrue(RedHalf.isAtWall(pose(RedHalf.backReach, 110, 0)));
+        assertTrue(RedHalf.isAtWall(pose(12, 110, 45)));
+    }
+
+    @Test
     public void goingFromOneParkingSpotToTheOtherIsAStraightLine() {
         for (double y = 97; y <= 131; y += 2) {  // from wherever the first was blocked
             Pose from = pose(ImprovedAuto.PARK_BACK_OUT_X, y, 90);

@@ -187,9 +187,10 @@ public class ImprovedAuto extends LinearOpMode {
     static final Pose CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 20, 118);
     /**
      * For when our partner parks at the scoring end: as far to the audience end of the LOADING ZONE as permits a
-     * fair shot (about 88% for both), and parked as well.
+     * fair shot (about 87% for both), and parked as well. It's 4 in clear of the wall, as touching that at the end loses
+     * LEAVE. Further out the shot soon gets worse.
      */
-    static final Pose LOW_CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 13, 100);
+    static final Pose LOW_CORNER_SPOT = facing(HiveTarget.Cell.SCORING, 15, 101);
     /**
      * Where to park with nothing to shoot, whichever way the robot faces: the second is for when another
      * robot is in the first.
@@ -728,7 +729,10 @@ public class ImprovedAuto extends LinearOpMode {
         }
     }
 
-    /** Holds still to the end. If another robot shoves it out of the LOADING ZONE, it goes straight back in. */
+    /**
+     * Holds still to the end. If another robot shoves it out of the LOADING ZONE, or against the wall (touching it then
+     * loses LEAVE), it goes straight to the nearest place that's parked and clear of the wall.
+     */
     private class StayParked extends Step {
         private Pose holdAt;
 
@@ -742,7 +746,7 @@ public class ImprovedAuto extends LinearOpMode {
         @Override
         public void execute() {
             Pose pose = follower.pose();
-            if (!RedHalf.isParked(pose)) {
+            if (!RedHalf.isParked(pose) || RedHalf.isAtWall(pose)) {
                 double y = Math.max(PARK_SPOTS[1].y(), Math.min(PARK_SPOTS[0].y(), pose.y()));
                 holdAt = new Pose(PARK_SPOTS[0].x(), y, pose.heading());
             }
