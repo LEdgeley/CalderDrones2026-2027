@@ -139,6 +139,9 @@ public final class RedHalf {
         return points.toArray(new Pose[0]);
     }
 
+    /** Closer than this (inches), hold the pose instead of following a path to it. path() fails if they're the same but for rounding. */
+    static final double SHORTEST_PATH = 0.5;
+
     /** The path along route(), turning steadily to the end's heading and finishing the turn a little early. */
     static Path path(Pose from, Pose to) {
         return Paths.through(route(from, to)).linear(from, to, 0.85);

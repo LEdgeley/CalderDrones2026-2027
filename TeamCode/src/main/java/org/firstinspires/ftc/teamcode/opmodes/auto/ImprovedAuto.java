@@ -115,12 +115,6 @@ public class ImprovedAuto extends LinearOpMode {
      * long without seeing its tags: they face away from the robot when it's down.
      */
     public static double cellDownSeconds = 1.0;
-    /**
-     * After this many preloads, stop and watch the HIVE for lookSeconds: if it starts to tip, our partner is shooting
-     * at it too, and the rest are saved for the other CELL. 0 to shoot them all without looking.
-     */
-    public static int lookAfterShots = 0;
-    public static double lookSeconds = 1.0;
     /** If it can't get still and aimed for the preloads in this long, another robot is pushing it off the spot. */
     public static double shovedSeconds = 1.5;
     /** With at least this many preloads left when the HIVE tips, take them straight round to the other CELL. */
@@ -702,7 +696,9 @@ public class ImprovedAuto extends LinearOpMode {
             giveUpAt = now() + driveSeconds(from, to) + lateSeconds.get();
             movedTo = from;
             movedAt = now();
-            follower.follow(RedHalf.path(from, to));
+            // Pedro throws an exception for a path with (almost) no length, which would stop the OpMode
+            if (from.distance(to) < RedHalf.SHORTEST_PATH) follower.hold(to);
+            else follower.follow(RedHalf.path(from, to));
         }
 
         @Override
@@ -814,7 +810,7 @@ public class ImprovedAuto extends LinearOpMode {
             boolean cellOk = cell == HiveTracker.Status.UP
                     || (cell == HiveTracker.Status.UNSURE && !cameraWorks && now - unsureSince > cellUnsureSeconds);
             if (isAimed(now)) aimed = true;
-            if (!cellOk || !isAimed(now) || isLooking(now)) return;
+            if (!cellOk || !isAimed(now)) return;
             for (int i = 0; i < 2; i++) {
                 if (feeds[i] < volleyFeeds && now - lastFeed[i] >= shotIntervalSeconds && launchers[i].isReady()) {
                     launchers[i].fire();
@@ -822,12 +818,6 @@ public class ImprovedAuto extends LinearOpMode {
                     lastFeed[i] = now;
                 }
             }
-        }
-
-        /** Part way through the preloads, waiting to see whether the HIVE tips without the rest. */
-        private boolean isLooking(double now) {
-            return preloads && lookAfterShots > 0 && Math.max(feeds[0], feeds[1]) == lookAfterShots
-                    && now - Math.max(lastFeed[0], lastFeed[1]) < lookSeconds;
         }
 
         /** Our partner has tipped the HIVE, or another robot won't let us settle on the spot. */
