@@ -25,6 +25,7 @@ import java.util.function.Supplier;
  * off the gunner is aiming by hand and nothing is checked), the CELL is confirmed up (HiveTracker),
  * and the flywheel is at that distance's RPM. A single launch is dropped if the camera sees that the
  * CELL is down or tipping, or if it can't be confirmed up for maxUnsureSeconds. Fire All just pauses.
+ * Asking a launch for more balls (addBall()) feeds them one after another, as each is ready.
  * The OpMode sets the flywheels' RPM every loop. Each launch claims its launcher's Gate, so a
  * launcher only has one launch at a time.
  */
@@ -37,6 +38,13 @@ public final class LaunchCommands {
      * confirmed up, so that it can't go off much later when nobody expects it.
      */
     public static double maxUnsureSeconds = 3.0;
+    /** The most balls one launcher can have waiting. The robot holds four. */
+    public static int maxWaiting = 4;
+    /**
+     * A launch's gate isn't opened again until this long after it last opened: Gates.feedMs, then time for the
+     * servo to close far enough to hold the next ball back (in the sim, one that hasn't lets nothing through).
+     */
+    public static double feedIntervalMs = 350;
 
     private LaunchCommands() {
     }
@@ -82,13 +90,18 @@ public final class LaunchCommands {
         }
     }
 
-    /** One shot from one launcher, queued until it can go. */
+    /** One or more shots from one launcher, queued until each can go. */
     public static class Launch implements Command {
         private final BallLauncher launcher;
         private final Conditions conditions;
         private final Consumer<EndCondition> onEnd;
         private final Consumer<String> onDropped;
-        private boolean fed, dropped;
+        /** Balls asked for and not fed yet. */
+        private int waiting;
+        private boolean dropped;
+        /** When it last fed a ball (System.nanoTime()), kept from one launch to the next. */
+        private long lastFeedNanos;
+        private boolean everFed = false;
         /** Since when it has only been unsure of the CELL (System.nanoTime()), while unsure is true. */
         private long unsureSinceNanos;
         private boolean unsure;
@@ -102,9 +115,21 @@ public final class LaunchCommands {
             this.onDropped = onDropped;
         }
 
-        /** Scheduled but not fed yet. */
+        /** While it's scheduled: feed one more ball after those already waiting. False if maxWaiting are. */
+        public boolean addBall() {
+            if (waiting >= maxWaiting) return false;
+            waiting++;
+            return true;
+        }
+
+        /** How many balls it has still to feed. */
+        public int waiting() {
+            return isScheduled() ? waiting : 0;
+        }
+
+        /** Scheduled, with a ball not fed yet. */
         public boolean isWaiting() {
-            return isScheduled() && !fed;
+            return waiting() > 0;
         }
 
         /** Waiting, with the aim ready, for the camera to confirm that the CELL is up. */
@@ -139,14 +164,14 @@ public final class LaunchCommands {
 
         @Override
         public void start() {
-            fed = false;
+            waiting = 1;
             dropped = false;
             unsure = false;
         }
 
         @Override
         public boolean done() {
-            return dropped || (fed && !launcher.gate.isOpen());
+            return dropped || (waiting == 0 && !launcher.gate.isOpen());
         }
 
         @Override
@@ -156,7 +181,7 @@ public final class LaunchCommands {
 
         /** As execute(), with the time given, so tests can control it. */
         void execute(long nowNanos) {
-            if (fed || dropped) return;
+            if (waiting == 0 || dropped) return;
             if (conditions.cellDown()) {
                 drop("the CELL is down or tipping");
                 return;
@@ -170,9 +195,12 @@ public final class LaunchCommands {
                 drop("the camera can't see that the CELL is up");
                 return;
             }
-            if (conditions.ready() && launcher.isReady()) {
+            boolean spaced = !everFed || nowNanos - lastFeedNanos >= (long) (feedIntervalMs * 1e6);
+            if (conditions.ready() && spaced && !launcher.gate.isOpen() && launcher.isReady()) {
                 launcher.fire();
-                fed = true;
+                waiting--;
+                everFed = true;
+                lastFeedNanos = nowNanos;
             }
         }
 

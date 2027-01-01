@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -274,6 +275,25 @@ public class CompetitionTeleOpTest {
         assertTrue(teleOp.pollenLaunch.isScheduled());
         holdR1();
         assertTrue(teleOp.fireAll.isScheduled());
+        assertFalse(teleOp.pollenLaunch.isScheduled());
+        verify(feedback, never()).gunnerCancelled();
+    }
+
+    @Test
+    public void pressingLaunchAgainQueuesAnotherBall() {
+        gunnerR2();
+        gunnerR2();
+        assertEquals(2, teleOp.pollenLaunch.waiting());
+        verify(feedback, times(2)).launchQueued();
+        verify(feedback, never()).gunnerCancelled();
+    }
+
+    @Test
+    public void theGunnersTriangleCancelsQueuedLaunchesQuietly() {
+        gunnerR2();
+        gunnerR2();
+        when(teleOp.gamepad2.triangleWasPressed()).thenReturn(true, false);
+        loops();
         assertFalse(teleOp.pollenLaunch.isScheduled());
         verify(feedback, never()).gunnerCancelled();
     }

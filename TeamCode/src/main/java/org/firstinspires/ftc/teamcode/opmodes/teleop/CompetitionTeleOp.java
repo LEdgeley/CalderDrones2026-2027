@@ -46,12 +46,13 @@ import org.firstinspires.ftc.teamcode.vision.LimelightCamera;
  *   L2               Reject a ball, then stow (ends a collect)
  *   Options held     Re-zero the field heading   Triangle     Cancel everything
  * Gunner:
- *   R2 / L2          Launch Pollen / Nectar: queued until ready (again cancels)
+ *   R2 / L2          Launch Pollen / Nectar: queued until ready (again queues another)
  *   R1 held          Fire everything (R2 / L2 do nothing meanwhile)
  *   Square           Auto-aim on/off
  *   D-pad up / down  Camera to shooting / collecting
  *   L1 held          Shoot even if the camera can't confirm that the CELL is up
- *   Triangle         Retry a launcher with a fault (jammed, or its encoder reading nothing)
+ *   Triangle         Cancel the queued launches, and retry a launcher with a fault (jammed, or its encoder
+ *                    reading nothing)
  * Launches (R2 / L2 / R1) also wait for the aim to lock while auto-aim is on; with it off the
  * gunner is aiming by hand and they only wait for the camera, the flywheel and any collect. If the
  * camera sees no tags for ShotReadiness.tagWaitSeconds (or has failed), the aim and the flywheels
@@ -90,7 +91,7 @@ public class CompetitionTeleOp extends OpMode {
      * aim. Spinning up from here is quicker than from rest and the motors run cooler. Set it at or
      * above the shooting RPM (about 4000 here) to switch idling off.
      */
-    public static double idleRPM = 1500;
+    public static double idleRPM = 2500;
     /** Draw the robot on the Panels Field view. It is skipped anyway when no laptop is connected to Panels. */
     public static boolean drawOnField = true;
 
@@ -341,8 +342,8 @@ public class CompetitionTeleOp extends OpMode {
         reZeroHeading();
 
         // Gunner
-        if (controls.launchPollenPressed()) toggleLaunch(pollenLaunch);
-        if (controls.launchNectarPressed()) toggleLaunch(nectarLaunch);
+        if (controls.launchPollenPressed()) queueLaunch(pollenLaunch);
+        if (controls.launchNectarPressed()) queueLaunch(nectarLaunch);
         if (controls.fireAllPressed() && !fireAll.isScheduled()) {
             cancelLaunches(true);  // it takes over from them, so nothing has gone wrong to rumble about
             Scheduler.schedule(fireAll);
@@ -356,7 +357,10 @@ public class CompetitionTeleOp extends OpMode {
                 shotRequested = true;
             }
         }
-        if (controls.retryLaunchersPressed()) retryFaultedLaunchers();
+        if (controls.retryLaunchersPressed()) {
+            cancelQueuedLaunches(true);
+            retryFaultedLaunchers();
+        }
         if (controls.cameraUpPressed()) Scheduler.schedule(cameraUp);  // ends a collect (higher priority)
         if (controls.cameraDownPressed()) {
             // Lowering it cancels the gunner's own aim and launches
@@ -390,25 +394,30 @@ public class CompetitionTeleOp extends OpMode {
         if (collect != null) collect.setDeployedAfter(deploy);
     }
 
-    private void toggleLaunch(LaunchCommands.Launch launch) {
+    /** Launch a ball, after any that this launcher already has waiting. The gunner's triangle cancels them. */
+    private void queueLaunch(LaunchCommands.Launch launch) {
         if (fireAll.isScheduled()) return;  // already firing both: a single launch would end it
         if (launch.isScheduled()) {
-            gunnerCancel(launch);
+            if (!launch.addBall()) return;  // no rumble: as many as the robot can hold are waiting
         } else {
             Scheduler.schedule(launch);
             shotRequested = true;
-            feedback.launchQueued();
         }
+        feedback.launchQueued();
     }
 
     /** Cancel queued single launches and fire-everything. Quietly if it's the gunner's doing. */
     private void cancelLaunches(boolean byGunner) {
+        cancelQueuedLaunches(byGunner);
+        if (fireAll.isScheduled()) fireAll.cancel();
+    }
+
+    private void cancelQueuedLaunches(boolean byGunner) {
         for (Command launch : new Command[]{pollenLaunch, nectarLaunch}) {
             if (launch.isScheduled()) {
                 if (byGunner) gunnerCancel(launch); else launch.cancel();
             }
         }
-        if (fireAll.isScheduled()) fireAll.cancel();
     }
 
     private void gunnerCancel(Command command) {

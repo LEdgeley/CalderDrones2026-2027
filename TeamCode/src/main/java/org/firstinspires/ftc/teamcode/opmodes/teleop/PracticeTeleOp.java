@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.hardware.Gamepad;
  *
  *   Left stick       Drive                       Right stick  Turn (cancels the aim)
  *   Square           Auto-aim on/off             Cross        Auto-collect (again, or a stick, cancels)
- *   R2 / L2          Launch Pollen / Nectar: queued until ready (again cancels)
+ *   R2 / L2          Launch Pollen / Nectar: queued until ready (again queues another)
  *   L1 / R1 held     Crawl / sprint. While auto-aim is on: shoot even if the camera can't confirm that
  *                    the CELL is up / fire everything
  *   D-pad left       Intake deploy/stow          D-pad right  Reject a ball, then stow

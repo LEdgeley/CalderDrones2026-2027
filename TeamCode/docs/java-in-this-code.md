@@ -7,7 +7,7 @@ A beginner Java course covers variables, `if`, loops, methods and classes. Our c
 A normal field belongs to one object: every `Flywheel` has its own `targetRPM`. A `static` field belongs to the class itself, so there is only one, shared by everything.
 
 ```java
-public static double idleRPM = 1500;        // in CompetitionTeleOp
+public static double idleRPM = 2500;        // in CompetitionTeleOp
 ```
 
 We use `public static` fields for settings, because Panels can find and change them (see `@Configurable` below). Static fields also keep their value between OpModes until the app restarts, which is how `MatchState` passes the robot's position from the Autonomous to TeleOp.

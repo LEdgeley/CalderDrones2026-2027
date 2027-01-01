@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -125,6 +126,63 @@ public class LaunchTest {
         Scheduler.schedule(launch);
         Scheduler.execute();
         verify(gate).feed();
+    }
+
+    @Test
+    public void feedsEachBallAskedForOnceTheGateHasHadTimeToClose() {
+        launch.start();
+        at(0);
+        assertTrue(launch.addBall());
+        at(0.1);
+        at(0.34);
+        verify(gate, times(1)).feed();
+        assertFalse(launch.done());
+        at(0.36);
+        verify(gate, times(2)).feed();
+        assertTrue(launch.done());
+        at(1);
+        verify(gate, times(2)).feed();
+    }
+
+    @Test
+    public void doesNotFeedIntoAnOpenGate() {
+        when(gate.isOpen()).thenReturn(true);
+        launch.start();
+        at(0);
+        verify(gate, never()).feed();
+        when(gate.isOpen()).thenReturn(false);
+        at(0.1);
+        verify(gate).feed();
+    }
+
+    @Test
+    public void aNewLaunchStillWaitsForTheGateAfterTheLastOne() {
+        launch.start();
+        at(0);
+        launch.start();
+        at(0.3);
+        verify(gate, times(1)).feed();
+        at(0.36);
+        verify(gate, times(2)).feed();
+    }
+
+    @Test
+    public void onlySoManyBallsCanWait() {
+        launch.start();
+        for (int i = 1; i < LaunchCommands.maxWaiting; i++) assertTrue(launch.addBall());
+        assertFalse(launch.addBall());
+    }
+
+    @Test
+    public void aTipDropsEveryBallWaiting() {
+        launch.start();
+        launch.addBall();
+        at(0);
+        cell = HiveTracker.Status.DOWN;
+        at(1);
+        assertTrue(launch.done());
+        assertTrue(dropped.contains("tipping"));
+        verify(gate, times(1)).feed();
     }
 
     @Test

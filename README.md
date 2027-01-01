@@ -113,12 +113,12 @@ Gamepad 1 is the driver and gamepad 2 the gunner. The gunner's R1 takes over fro
 
 | Gunner (gamepad 2) | Action |
 | --- | --- |
-| R2 / L2 | Launch Pollen / Nectar. The launch is queued until the launcher is ready and the camera confirms that the CELL is up. Press again to cancel. It's cancelled, with a long rumble, if the camera sees that the CELL is down or the HIVE is tipping, or can't confirm the CELL is up for 3 s (`LaunchCommands.maxUnsureSeconds`) |
+| R2 / L2 | Launch Pollen / Nectar. The launch is queued until the launcher is ready and the camera confirms that the CELL is up. Press again for another ball: up to four wait their turn (`LaunchCommands.maxWaiting`). They're cancelled, with a long rumble, if the camera sees that the CELL is down or the HIVE is tipping, or can't confirm the CELL is up for 3 s (`LaunchCommands.maxUnsureSeconds`) |
 | R1 held | Fire everything. Pauses while the CELL isn't confirmed up |
 | L1 held | Shoot even if the camera can't confirm that the CELL is up, for example if another robot is blocking its view |
 | Square | Auto-aim on or off. Launches wait for the aim lock when auto-aim is on. If no tags are seen for 0.75 s, it locks on odometry's heading. It allows for the robot's movement, so you can shoot while driving steadily. A launch on the move waits until both balls have at least a 90% chance of scoring (`MovingShot.minChance` in Panels), so if it doesn't go, slow down or stop. `MovingShot.enabled` turns it off |
 | D-pad up / down | Camera to shooting / collecting position |
-| Triangle | Retry a launcher with a fault. A jam cuts its power, and a dead encoder runs it open loop, until it's retried; telemetry shows the fault and the LEDs flash violet |
+| Triangle | Cancel the queued launches, and retry a launcher with a fault. A jam cuts its power, and a dead encoder runs it open loop, until it's retried; telemetry shows the fault and the LEDs flash violet |
 
 The LEDs show how good the robot's position is for scoring: steady once the camera confirms that the CELL is up, and blinking before then. They're red if the CELL is down, or if the aim has locked and the camera still can't see that it's up.
 
@@ -130,7 +130,7 @@ INIT:
 - D-pad left / right on either gamepad picks red or blue. If an auto has run since the app started, its alliance is used.
 - The start pose is where the robot stopped after the last auto. The auto saves its pose as it ends (`MatchState`), and INIT waits up to 1.5 s for the robot to stop, then reads the Pinpoint, which tracks the coasting between OpModes (`AutoHandover`). If the Pinpoint's pose is more than 36 in from the saved one, the saved one is used. If no auto has run, the default pose is used. Triangle on either gamepad switches between the auto's pose and the default; telemetry shows how old it is. With no press the auto's pose is used, unless it's older than `MatchState.maxAgeSeconds` (180 s).
 - After an auto, TeleOp keeps the saved pose up to date, so if it's restarted during the match it starts from where the robot is. With no auto before it, each run starts from the default pose.
-- The flywheels idle at `idleRPM` unless a launch, Fire All or aim is active.
+- The flywheels idle at `idleRPM` (2500) unless a launch, Fire All or aim is active.
 
 ### Practice TeleOp
 
@@ -140,7 +140,7 @@ Competition TeleOp for one driver: the same code, settings and rules, with every
 | --- | --- |
 | Left / right stick | Drive / turn (turning cancels the aim) |
 | Square | Auto-aim on or off |
-| R2 / L2 | Launch Pollen / Nectar, queued until ready. Press again to cancel |
+| R2 / L2 | Launch Pollen / Nectar, queued until ready. Press again for another ball. Triangle cancels them |
 | Cross | Auto-collect. To cancel, press again, or let go of the sticks and then move one |
 | L1 / R1 held, auto-aim off | Crawl / sprint |
 | L1 / R1 held, auto-aim on | Shoot even if the camera can't confirm that the CELL is up / fire everything |
