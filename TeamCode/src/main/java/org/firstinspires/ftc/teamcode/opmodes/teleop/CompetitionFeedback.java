@@ -183,6 +183,6 @@ public class CompetitionFeedback {
 
     private static String launchState(LaunchCommands.Launch launch) {
         if (launch.isWaitingForCell()) return "QUEUED (can't see that the CELL is up)";
-        return launch.isWaiting() ? "QUEUED" : launch.isScheduled() ? "FIRING" : "IDLE";
+        return launch.isWaiting() ? "QUEUED" + (launch.waiting() > 1 ? " (" + launch.waiting() + " balls)" : "") : launch.isScheduled() ? "FIRING" : "IDLE";
     }
 }
